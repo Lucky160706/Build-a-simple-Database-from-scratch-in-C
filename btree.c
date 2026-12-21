@@ -53,3 +53,33 @@ void set_leaf_node_num_cells(void* node, uint32_t num_cells) {
   memcpy((unsigned char*)node + LEAF_NODE_NUM_CELLS_OFFSET, &num_cells,
          LEAF_NODE_NUM_CELLS_SIZE);
 }
+
+void* leaf_node_cell(void* node, uint32_t cell_num) {
+  return (unsigned char*)node + LEAF_NODE_HEADER_SIZE +
+         cell_num * LEAF_NODE_CELL_SIZE;
+}
+
+const void* leaf_node_cell_const(const void* node, uint32_t cell_num) {
+  return (const unsigned char*)node + LEAF_NODE_HEADER_SIZE +
+         cell_num * LEAF_NODE_CELL_SIZE;
+}
+
+uint32_t leaf_node_key(const void* node, uint32_t cell_num) {
+  uint32_t node_key;
+  memcpy(&node_key,
+         (const unsigned char*)leaf_node_cell_const(node, cell_num) +
+             LEAF_NODE_KEY_OFFSET,
+         LEAF_NODE_KEY_SIZE);
+
+  return node_key;
+}
+
+void set_leaf_node_key(void* node, uint32_t cell_num, uint32_t key) {
+  memcpy((unsigned char*)leaf_node_cell(node, cell_num) + LEAF_NODE_KEY_OFFSET,
+         &key, LEAF_NODE_KEY_SIZE);
+}
+
+void* leaf_node_value(void* node, uint32_t cell_num) {
+  return (unsigned char*)leaf_node_cell(node, cell_num) +
+         LEAF_NODE_VALUE_OFFSET;
+}

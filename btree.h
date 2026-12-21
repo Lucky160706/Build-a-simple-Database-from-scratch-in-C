@@ -73,4 +73,19 @@ uint32_t leaf_node_num_cells(const void* node);
 // Set the number of valid cells in a leaf node.
 void set_leaf_node_num_cells(void* node, uint32_t num_cells);
 
+// Return a pointer to the specified cell within a leaf node.
+void* leaf_node_cell(void* node, uint32_t cell_num);
+
+// Return a read-only borrowed pointer to the specified leaf cell.
+const void* leaf_node_cell_const(const void* node, uint32_t cell_num);
+
+// Return the key stored in the specified leaf cell.
+uint32_t leaf_node_key(const void* node, uint32_t cell_num);
+
+// Set the key stored in the specified leaf cell.
+void set_leaf_node_key(void* node, uint32_t cell_num, uint32_t key);
+
+// Return a pointer to the serialized row within a leaf cell.
+void* leaf_node_value(void* node, uint32_t cell_num);
+
 #endif  // BTREE_H
