@@ -1,0 +1,32 @@
+cat > .gitignore <<'EOF'
+# Object files
+*.o
+
+# Executable files
+/db
+/file_practice
+/test_insert
+/test_row
+/test_table
+
+# Database files
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Editor files
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Debugging files
+vgcore.*
+core
+core.*
+*.dSYM/
+EOF
+
+git add .gitignore
+git commit -m "chore: add gitignore for build and runtime artifacts"
