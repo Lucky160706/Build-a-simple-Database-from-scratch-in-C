@@ -91,6 +91,6 @@ void* leaf_node_value(void* node, uint32_t cell_num);
 // Initialize the given page as an empty leaf node.
 // Set the node type, root flag, parent page number, and cell count.
 // The page must already be allocated by the Pager.
-void initialize_leaf_node(void* page);
+void initialize_leaf_node(void* node);
 
 #endif  // BTREE_H
