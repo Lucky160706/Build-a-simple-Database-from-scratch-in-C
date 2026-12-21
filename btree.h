@@ -1,7 +1,11 @@
 #ifndef BTREE_H
 #define BTREE_H
 
+#include <stdbool.h>
 #include <stdint.h>
+
+#include "pager.h"
+#include "row.h"
 
 // Node type field.
 #define NODE_TYPE_SIZE sizeof(uint8_t)
@@ -21,6 +25,52 @@
 // Sentinel for an invalid page number.
 #define INVALID_PAGE_NUM UINT32_MAX
 
+// Leaf node header layout.
+#define LEAF_NODE_NUM_CELLS_SIZE sizeof(uint32_t)
+
+#define LEAF_NODE_NUM_CELLS_OFFSET COMMON_NODE_HEADER_SIZE
+
+#define LEAF_NODE_HEADER_SIZE \
+  (LEAF_NODE_NUM_CELLS_OFFSET + LEAF_NODE_NUM_CELLS_SIZE)
+
+// Leaf node cell layout.
+#define LEAF_NODE_KEY_SIZE sizeof(uint32_t)
+#define LEAF_NODE_KEY_OFFSET 0
+
+#define LEAF_NODE_VALUE_SIZE ROW_SIZE
+#define LEAF_NODE_VALUE_OFFSET (LEAF_NODE_KEY_OFFSET + LEAF_NODE_KEY_SIZE)
+
+#define LEAF_NODE_CELL_SIZE (LEAF_NODE_KEY_SIZE + LEAF_NODE_VALUE_SIZE)
+
+// Leaf node storage capacity.
+#define LEAF_NODE_SPACE_FOR_CELLS (PAGE_SIZE - LEAF_NODE_HEADER_SIZE)
+
+#define LEAF_NODE_MAX_CELLS (LEAF_NODE_SPACE_FOR_CELLS / LEAF_NODE_CELL_SIZE)
+
 typedef enum { NODE_INTERNAL, NODE_LEAF } NodeType;
+
+// Return the type of the given node.
+NodeType get_node_type(const void* node);
+
+// Set the type of the given node.
+void set_node_type(void* node, NodeType type);
+
+// Return whether the node is the root.
+bool is_node_root(const void* node);
+
+// Set the root flag of the given node.
+void set_node_root(void* node, bool is_root);
+
+// Return the logical page number of the parent node.
+uint32_t get_node_parent(const void* node);
+
+// Set the logical page number of the parent node.
+void set_node_parent(void* node, uint32_t parent_page_num);
+
+// Return the number of valid cells in a leaf node.
+uint32_t leaf_node_num_cells(const void* node);
+
+// Set the number of valid cells in a leaf node.
+void set_leaf_node_num_cells(void* node, uint32_t num_cells);
 
 #endif  // BTREE_H
