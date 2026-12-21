@@ -4,7 +4,11 @@
 
 NodeType get_node_type(const void* node) {
   uint8_t type;
+
+  // Pointer arithmetic gives the field's address, not its value.
+  // Use memcpy() to read the value safely and avoid unaligned access.
   memcpy(&type, (const unsigned char*)node + NODE_TYPE_OFFSET, NODE_TYPE_SIZE);
+
   return (NodeType)type;
 }
 
@@ -35,4 +39,17 @@ uint32_t get_node_parent(const void* node) {
 void set_node_parent(void* node, uint32_t parent_page_num) {
   memcpy((unsigned char*)node + PARENT_POINTER_OFFSET, &parent_page_num,
          PARENT_POINTER_SIZE);
+}
+
+uint32_t leaf_node_num_cells(const void* node) {
+  uint32_t num_cells;
+  memcpy(&num_cells, (const unsigned char*)node + LEAF_NODE_NUM_CELLS_OFFSET,
+         LEAF_NODE_NUM_CELLS_SIZE);
+
+  return num_cells;
+}
+
+void set_leaf_node_num_cells(void* node, uint32_t num_cells) {
+  memcpy((unsigned char*)node + LEAF_NODE_NUM_CELLS_OFFSET, &num_cells,
+         LEAF_NODE_NUM_CELLS_SIZE);
 }
