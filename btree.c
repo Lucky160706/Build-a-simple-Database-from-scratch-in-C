@@ -83,3 +83,10 @@ void* leaf_node_value(void* node, uint32_t cell_num) {
   return (unsigned char*)leaf_node_cell(node, cell_num) +
          LEAF_NODE_VALUE_OFFSET;
 }
+
+void initialize_leaf_node(void* node) {
+  set_node_type(node, NODE_LEAF);
+  set_node_root(node, false);
+  set_node_parent(node, INVALID_PAGE_NUM);
+  set_leaf_node_num_cells(node, 0);
+}
