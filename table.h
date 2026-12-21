@@ -12,8 +12,9 @@
 
 // In-memory table with page-based storage
 typedef struct {
-  uint32_t num_rows;
-  Pager* pager;
+  uint32_t num_rows;       // Total valid records
+  Pager* pager;            // Manage database pages
+  uint32_t root_page_num;  // Logical page number of the root node
 } Table;
 
 // Allocate a new Table and take ownership of the provided Pager.

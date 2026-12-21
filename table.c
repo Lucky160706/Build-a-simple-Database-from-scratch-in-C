@@ -18,6 +18,8 @@ Table* new_table(Pager* pager) {
 
   table->pager = pager;
 
+  table->root_page_num = 0;
+
   return table;
 }
 
