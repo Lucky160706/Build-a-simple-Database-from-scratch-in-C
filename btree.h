@@ -96,4 +96,8 @@ void initialize_leaf_node(void* node);
 // Validate the structure of a root leaf node.
 bool validate_root_leaf(const void* node);
 
+// Find the first cell whose key is greater than or equal to key.
+// Return the cell count if no such cell exists.
+uint32_t leaf_node_find(const void* node, uint32_t key);
+
 #endif  // BTREE_H
