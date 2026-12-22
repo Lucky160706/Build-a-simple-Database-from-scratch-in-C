@@ -2,6 +2,12 @@
 
 #include <string.h>
 
+#include "row.h"
+
+// Shift occupied cells one position to the right,
+// starting at the specified insertion position.
+static void leaf_node_shift_right(void* node, uint32_t cell_num);
+
 NodeType get_node_type(const void* node) {
   uint8_t type;
 
@@ -121,4 +127,54 @@ uint32_t leaf_node_find(const void* node, uint32_t key) {
     cell_num++;
   }
   return num_cells;
+}
+
+bool leaf_node_insert(void* node, const Row* row) {
+  if (node == NULL || row == NULL) {
+    return false;
+  }
+
+  uint32_t key = row->id;
+
+  if (get_node_type(node) != NODE_LEAF) {
+    return false;
+  }
+
+  uint32_t num_cells = leaf_node_num_cells(node);
+
+  if (num_cells >= LEAF_NODE_MAX_CELLS) {
+    return false;
+  }
+
+  uint32_t cell_num = leaf_node_find(node, key);
+
+  // Reject inserting duplicate keys.
+  if (cell_num < num_cells && leaf_node_key(node, cell_num) == key) {
+    return false;
+  }
+
+  leaf_node_shift_right(node, cell_num);
+
+  set_leaf_node_key(node, cell_num, key);
+  void* dest = leaf_node_value(node, cell_num);
+
+  serialize_row(row, dest);
+
+  set_leaf_node_num_cells(node, num_cells + 1);
+
+  return true;
+}
+
+static void leaf_node_shift_right(void* node, uint32_t cell_num) {
+  uint32_t num_cells = leaf_node_num_cells(node);
+
+  if (cell_num >= num_cells) {
+    return;
+  }
+
+  const void* src = leaf_node_cell_const(node, cell_num);
+
+  void* dest = leaf_node_cell(node, cell_num + 1);
+
+  memmove(dest, src, LEAF_NODE_CELL_SIZE * (num_cells - cell_num));
 }

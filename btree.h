@@ -100,4 +100,8 @@ bool validate_root_leaf(const void* node);
 // Return the cell count if no such cell exists.
 uint32_t leaf_node_find(const void* node, uint32_t key);
 
+// Insert a record into a leaf node while maintaining sorted key order.
+// Return true on success, or false on failure.
+bool leaf_node_insert(void* node, const Row* row);
+
 #endif  // BTREE_H
