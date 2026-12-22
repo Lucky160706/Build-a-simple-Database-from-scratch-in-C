@@ -22,8 +22,10 @@
 // Total size of the common node header.
 #define COMMON_NODE_HEADER_SIZE (PARENT_POINTER_OFFSET + PARENT_POINTER_SIZE)
 
-// Sentinel for an invalid page number.
+// Sentinel for an invalid page/cell number.
 #define INVALID_PAGE_NUM UINT32_MAX
+
+#define INVALID_CELL_NUM UINT32_MAX
 
 // Leaf node header layout.
 #define LEAF_NODE_NUM_CELLS_SIZE sizeof(uint32_t)
@@ -98,7 +100,12 @@ bool validate_root_leaf(const void* node);
 
 // Find the first cell whose key is greater than or equal to key.
 // Return the cell count if no such cell exists.
+// Assume node is a valid leaf node with sorted keys.
 uint32_t leaf_node_find(const void* node, uint32_t key);
+
+// Find the cell containing the exact key.
+// Return INVALID_CELL_NUM if the node is invalid or the key is absent.
+uint32_t leaf_node_find_exact(const void* node, uint32_t key);
 
 // Insert a record into a leaf node while maintaining sorted key order.
 // Return true on success, or false on failure.

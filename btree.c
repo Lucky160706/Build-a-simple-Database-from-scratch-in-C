@@ -136,6 +136,25 @@ uint32_t leaf_node_find(const void* node, uint32_t key) {
   return ans;
 }
 
+uint32_t leaf_node_find_exact(const void* node, uint32_t key) {
+  if (node == NULL || get_node_type(node) != NODE_LEAF) {
+    return INVALID_CELL_NUM;
+  }
+
+  uint32_t num_cells = leaf_node_num_cells(node);
+
+  if (num_cells > LEAF_NODE_MAX_CELLS) {
+    return INVALID_CELL_NUM;
+  }
+
+  uint32_t cell_num = leaf_node_find(node, key);
+
+  if (cell_num >= num_cells || leaf_node_key(node, cell_num) != key) {
+    return INVALID_CELL_NUM;
+  }
+  return cell_num;
+}
+
 bool leaf_node_insert(void* node, const Row* row) {
   if (node == NULL || row == NULL) {
     return false;
