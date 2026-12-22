@@ -8,6 +8,7 @@ cat > .gitignore <<'EOF'
 /test_insert
 /test_row
 /test_table
+/test_cursor
 
 # Database files
 *.db

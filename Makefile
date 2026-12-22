@@ -4,7 +4,7 @@ CFLAGS = -std=c11 -Wall -Wextra -Werror -Wswitch-enum -g -O0
 
 TARGET = db
 
-OBJS = main.o pager.o file_utils.o input_buffer.o meta_command.o statement.o row.o table.o db.o cursor.o
+OBJS = main.o pager.o file_utils.o input_buffer.o meta_command.o statement.o row.o table.o db.o cursor.o btree.o
 
 $(TARGET): $(OBJS)
 	$(CC) $(CFLAGS) -o $(TARGET) $(OBJS)
@@ -33,11 +33,14 @@ file_utils.o: file_utils.c file_utils.h pager.h
 table.o: table.c table.h pager.h row.h
 	$(CC) $(CFLAGS) -c table.c
 
-db.o: db.c db.h table.h pager.h row.h
-	$(CC) $(CFLAGS) -c db.c
-
-cursor.o: cursor.c cursor.h table.h pager.h row.h
+cursor.o: cursor.c cursor.h table.h pager.h btree.h
 	$(CC) $(CFLAGS) -c cursor.c
+
+btree.o: btree.c btree.h pager.h row.h
+	$(CC) $(CFLAGS) -c btree.c
+
+db.o: db.c db.h table.h pager.h btree.h
+	$(CC) $(CFLAGS) -c db.c
 
 .PHONY: clean
 

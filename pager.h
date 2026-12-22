@@ -1,3 +1,6 @@
+#ifndef PAGER_H
+#define PAGER_H
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <sys/types.h>
@@ -58,3 +61,5 @@ bool read_metadata(Pager* pager, uint32_t* num_rows);
 // Write the row count to the database metadata page.
 // Return True on success, or false on failure.
 bool write_metadata(Pager* pager, uint32_t num_rows);
+
+#endif  // PAGER_H

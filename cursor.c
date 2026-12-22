@@ -3,7 +3,6 @@
 #include <stdlib.h>
 
 #include "btree.h"
-#include "pager.h"
 
 // Check whether the Table and its Pager exist.
 static bool is_valid_table(const Table* table);

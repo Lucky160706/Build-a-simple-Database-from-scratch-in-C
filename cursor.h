@@ -35,7 +35,7 @@ bool cursor_advance(Cursor* cursor);
 // Return true on success, or false on failure.
 bool cursor_seek(Cursor* cursor, uint32_t page_num, uint32_t cell_num);
 
-// Release the cursor without freeing the associated table.
+// Release the Cursor without freeing its Table.
 void free_cursor(Cursor* cursor);
 
 #endif  // cursor.h
