@@ -382,8 +382,8 @@ static ExecuteResult execute_delete(const Statement* statement, Table* table) {
   return EXECUTE_SUCCESS;
 }
 
-// Update an existing record using its primary key.
-// Return EXECUTE_ROW_NOT_FOUND if the key does not exist.
+// Update an existing record using tree-level search.
+// Return an execution error if the update fails.
 static ExecuteResult execute_update(const Statement* statement, Table* table) {
   // Obtain the target row ID
 
@@ -391,25 +391,24 @@ static ExecuteResult execute_update(const Statement* statement, Table* table) {
     return EXECUTE_STORAGE_ERROR;
   }
 
-  void* root_node = get_valid_root_leaf(table);
-
-  // Ensure the root page contains a valid leaf node.
-  if (root_node == NULL) {
-    return EXECUTE_STORAGE_ERROR;
-  }
-
   uint32_t key = (statement->row_to_update).id;
 
-  uint32_t cell_num = leaf_node_find_exact(root_node, key);
+  Cursor* cursor = table_find_exact(table, key);
 
-  // Reject updates when the target key does not exist.
-  if (cell_num == INVALID_CELL_NUM) {
+  if (cursor == NULL) {
     return EXECUTE_ROW_NOT_FOUND;
   }
 
-  void* dest = leaf_node_value(root_node, cell_num);
+  void* dest = cursor_value(cursor);
+
+  if (dest == NULL) {
+    free_cursor(cursor);
+    return EXECUTE_STORAGE_ERROR;
+  }
 
   serialize_row(&statement->row_to_update, dest);
+
+  free_cursor(cursor);
 
   return EXECUTE_SUCCESS;
 }
