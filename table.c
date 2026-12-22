@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "btree.h"
+
 Table* new_table(Pager* pager) {
   if (pager == NULL) {
     return NULL;
@@ -54,4 +56,27 @@ void* row_slot(Table* table, uint32_t row_num) {
   size_t byte_offset = row_offset * ROW_SIZE;
 
   return (unsigned char*)page + byte_offset;
+}
+
+void* get_valid_root_leaf(Table* table) {
+  if (!is_valid_table(table)) {
+    return NULL;
+  }
+
+  // The root page number must be within the valid range [0, num_pages).
+  if (table->root_page_num >= table->pager->num_pages) {
+    return NULL;
+  }
+
+  void* root_node = get_page(table->pager, table->root_page_num);
+
+  if (!validate_root_leaf(root_node)) {
+    return NULL;
+  }
+
+  return root_node;
+}
+
+bool is_valid_table(const Table* table) {
+  return table != NULL && table->pager != NULL;
 }

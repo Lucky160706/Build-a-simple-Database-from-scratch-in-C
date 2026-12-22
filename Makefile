@@ -15,10 +15,10 @@ main.o: main.c input_buffer.h meta_command.h statement.h table.h db.h
 input_buffer.o: input_buffer.c input_buffer.h
 	$(CC) $(CFLAGS) -c input_buffer.c
 
-meta_command.o: meta_command.c meta_command.h input_buffer.h row.h table.h pager.h statement.h
+meta_command.o: meta_command.c meta_command.h btree.h statement.h
 	$(CC) $(CFLAGS) -c meta_command.c
 
-statement.o: statement.c statement.h input_buffer.h row.h table.h
+statement.o: statement.c statement.h input_buffer.h row.h table.h btree.h cursor.h pager.h
 	$(CC) $(CFLAGS) -c statement.c
 
 row.o: row.c row.h
@@ -30,7 +30,7 @@ pager.o: pager.c pager.h file_utils.h
 file_utils.o: file_utils.c file_utils.h pager.h
 	$(CC) $(CFLAGS) -c file_utils.c
 
-table.o: table.c table.h pager.h row.h
+table.o: table.c table.h pager.h row.h btree.h
 	$(CC) $(CFLAGS) -c table.c
 
 cursor.o: cursor.c cursor.h table.h pager.h btree.h

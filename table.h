@@ -29,4 +29,11 @@ void free_table(Table* table);
 // Return NULL if the row index is invalid or page retrieval fails.
 void* row_slot(Table* table, uint32_t row_num);
 
+// Retrieve and validate the root leaf node.
+// Return NULL if the root is invalid.
+void* get_valid_root_leaf(Table* table);
+
+// Check whether the Table and its Pager exist.
+bool is_valid_table(const Table* table);
+
 #endif

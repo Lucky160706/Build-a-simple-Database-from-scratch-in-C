@@ -8,7 +8,6 @@
 #include <sys/types.h>
 
 #include "btree.h"
-#include "cursor.h"
 #include "statement.h"
 
 // Print database storage and B+ tree layout constants.

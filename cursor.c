@@ -4,9 +4,6 @@
 
 #include "btree.h"
 
-// Check whether the Table and its Pager exist.
-static bool is_valid_table(const Table* table);
-
 // Check whether the Cursor has a valid Table and Pager.
 static bool is_valid_cursor(const Cursor* cursor);
 
@@ -124,29 +121,6 @@ bool cursor_seek(Cursor* cursor, uint32_t page_num, uint32_t cell_num) {
 }
 
 void free_cursor(Cursor* cursor) { free(cursor); }
-
-void* get_valid_root_leaf(Table* table) {
-  if (!is_valid_table(table)) {
-    return NULL;
-  }
-
-  // The root page number must be within the valid range [0, num_pages).
-  if (table->root_page_num >= table->pager->num_pages) {
-    return NULL;
-  }
-
-  void* root_node = get_page(table->pager, table->root_page_num);
-
-  if (!validate_root_leaf(root_node)) {
-    return NULL;
-  }
-
-  return root_node;
-}
-
-static bool is_valid_table(const Table* table) {
-  return table != NULL && table->pager != NULL;
-}
 
 static bool is_valid_cursor(const Cursor* cursor) {
   return cursor != NULL && is_valid_table(cursor->table);

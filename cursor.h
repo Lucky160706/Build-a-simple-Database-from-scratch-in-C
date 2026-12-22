@@ -38,8 +38,4 @@ bool cursor_seek(Cursor* cursor, uint32_t page_num, uint32_t cell_num);
 // Release the Cursor without freeing its Table.
 void free_cursor(Cursor* cursor);
 
-// Retrieve and validate the root leaf node.
-// Return NULL if the root is invalid.
-void* get_valid_root_leaf(Table* table);
-
 #endif  // cursor.h
