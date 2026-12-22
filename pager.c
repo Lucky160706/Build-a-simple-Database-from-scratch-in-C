@@ -18,6 +18,7 @@ Pager* new_pager(void) {
 
   pager->file_descriptor = -1;
   pager->file_length = 0;
+  pager->num_pages = 0;
 
   for (uint32_t page_idx = 0; page_idx < TABLE_MAX_PAGES; page_idx++) {
     pager->pages[page_idx] = NULL;
@@ -62,7 +63,24 @@ Pager* pager_open(const char* filename) {
     perror("get_file_length");
     free_pager(pager);
     return NULL;
+  } else if (pager->file_length == 0) {
+    pager->num_pages = 0;
+    return pager;
+  } else if (pager->file_length % PAGE_SIZE != 0) {
+    fprintf(stderr, "Error: Invalid database file size.\n");
+    free_pager(pager);
+    return NULL;
   }
+
+  off_t num_data_pages = pager->file_length / PAGE_SIZE - METADATA_PAGE_COUNT;
+
+  if (num_data_pages > TABLE_MAX_PAGES) {
+    fprintf(stderr, "Error: Database exceeds maximum page capacity.\n");
+    free_pager(pager);
+    return NULL;
+  }
+
+  pager->num_pages = (uint32_t)num_data_pages;
 
   return pager;
 }
@@ -112,7 +130,19 @@ void* get_page(Pager* pager, uint32_t page_num) {
   // Register the page in the cache
   pager->pages[page_num] = page;
 
+  if (page_num >= pager->num_pages) {
+    pager->num_pages = page_num + 1;
+  }
+
   return page;
+}
+
+uint32_t get_unused_page_num(const Pager* pager) {
+  if (pager == NULL || pager->num_pages >= TABLE_MAX_PAGES) {
+    return INVALID_PAGE_NUM;
+  }
+
+  return pager->num_pages;
 }
 
 bool flush_page(Pager* pager, uint32_t page_num) {

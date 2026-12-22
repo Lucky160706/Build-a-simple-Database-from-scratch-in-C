@@ -8,10 +8,16 @@
 #define METADATA_PAGE_COUNT 1
 #define NUM_ROWS_OFFSET 0
 #define NUM_ROWS_SIZE sizeof(uint32_t)
+#define INVALID_PAGE_NUM UINT32_MAX
 
 typedef struct {
-  int file_descriptor;           // Open database file descriptor
-  off_t file_length;             // Total file size in bytes, including metadata
+  int file_descriptor;  // Open database file descriptor
+
+  off_t file_length;  // Total file size in bytes, including metadata
+
+  uint32_t num_pages;  // Track the next available page number, including pages
+                       // not yet saved to disk.
+
   void* pages[TABLE_MAX_PAGES];  // Array of cached page pointers
 } Pager;
 
@@ -26,6 +32,11 @@ Pager* pager_open(const char* filename);
 
 // Retrieve a cached page, load it from disk, or allocate a new page.
 void* get_page(Pager* pager, uint32_t page_num);
+
+// Return the next unused logical page number.
+// Return INVALID_PAGE_NUM if the Pager is invalid or full.
+// This function does not allocate a page.
+uint32_t get_unused_page_num(const Pager* pager);
 
 // Flush a cached page to the database file.
 // Return true on success, or false on failure.
