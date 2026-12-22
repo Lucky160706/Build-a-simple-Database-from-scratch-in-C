@@ -23,6 +23,15 @@ Cursor* table_start(Table* table);
 // Return NULL on failure.
 Cursor* table_end(Table* table);
 
+// Find the first position whose key is greater than or equal to key.
+// Return a cursor pointing to the insertion position,
+// or NULL if the search fails.
+Cursor* table_find(Table* table, uint32_t key);
+
+// Find an existing record by its primary key.
+// Return an owned cursor, or NULL if the key is absent or search fails.
+Cursor* table_find_exact(Table* table, uint32_t key);
+
 // Return a borrowed pointer to the serialized row at the Cursor.
 // Return NULL if the Cursor does not reference a valid record.
 void* cursor_value(Cursor* cursor);

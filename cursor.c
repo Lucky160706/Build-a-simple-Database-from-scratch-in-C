@@ -38,6 +38,50 @@ Cursor* table_end(Table* table) {
                     true);
 }
 
+Cursor* table_find(Table* table, uint32_t key) {
+  void* root_node = get_valid_root_leaf(table);
+
+  if (root_node == NULL) {
+    return NULL;
+  }
+
+  uint32_t cell_num = leaf_node_find(root_node, key);
+
+  uint32_t num_cells = leaf_node_num_cells(root_node);
+
+  return new_cursor(table, table->root_page_num, cell_num,
+                    cell_num == num_cells);
+}
+
+Cursor* table_find_exact(Table* table, uint32_t key) {
+  Cursor* cursor = table_find(table, key);
+
+  if (cursor == NULL) {
+    return NULL;
+  }
+
+  if (cursor->end_of_table) {
+    free_cursor(cursor);
+    return NULL;
+  }
+
+  const void* node = get_valid_leaf_node(table, cursor->page_num);
+
+  if (node == NULL) {
+    free_cursor(cursor);
+    return NULL;
+  }
+
+  uint32_t current_key = leaf_node_key(node, cursor->cell_num);
+
+  if (current_key != key) {
+    free_cursor(cursor);
+    return NULL;
+  }
+
+  return cursor;
+}
+
 void* cursor_value(Cursor* cursor) {
   // Check if cursor and table exist
   if (!is_valid_cursor(cursor)) {
