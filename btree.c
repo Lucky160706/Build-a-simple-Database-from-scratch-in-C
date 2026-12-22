@@ -11,6 +11,17 @@ static void leaf_node_shift_right(void* node, uint32_t cell_num);
 // Shift all cells after cell_num one position to the left.
 static void leaf_node_shift_left(void* node, uint32_t cell_num);
 
+// Validate the node and row before insertion.
+static bool can_insert_into_leaf(const void* node, const Row* row);
+
+// Validate insertion position and key ordering.
+static bool is_valid_insert_position(const void* node, uint32_t cell_num,
+                                     uint32_t key);
+
+// Perform insertion without repeated validation.
+static void leaf_node_insert_unchecked(void* node, uint32_t cell_num,
+                                       const Row* row);
+
 NodeType get_node_type(const void* node) {
   uint8_t type;
 
@@ -159,39 +170,17 @@ uint32_t leaf_node_find_exact(const void* node, uint32_t key) {
 }
 
 bool leaf_node_insert(void* node, const Row* row) {
-  if (node == NULL || row == NULL) {
+  if (!can_insert_into_leaf(node, row)) {
     return false;
   }
 
-  uint32_t key = row->id;
+  uint32_t cell_num = leaf_node_find(node, row->id);
 
-  if (get_node_type(node) != NODE_LEAF) {
+  if (!is_valid_insert_position(node, cell_num, row->id)) {
     return false;
   }
 
-  uint32_t num_cells = leaf_node_num_cells(node);
-
-  if (num_cells >= LEAF_NODE_MAX_CELLS) {
-    return false;
-  }
-
-  // Not using leaf_node_find_exact because we can insert even though the key
-  // does not exist
-  uint32_t cell_num = leaf_node_find(node, key);
-
-  // Reject inserting duplicate keys.
-  if (cell_num < num_cells && leaf_node_key(node, cell_num) == key) {
-    return false;
-  }
-
-  leaf_node_shift_right(node, cell_num);
-
-  set_leaf_node_key(node, cell_num, key);
-  void* dest = leaf_node_value(node, cell_num);
-
-  serialize_row(row, dest);
-
-  set_leaf_node_num_cells(node, num_cells + 1);
+  leaf_node_insert_unchecked(node, cell_num, row);
 
   return true;
 }
@@ -227,6 +216,20 @@ bool leaf_node_delete(void* node, uint32_t key) {
   return true;
 }
 
+bool leaf_node_insert_at(void* node, uint32_t cell_num, const Row* row) {
+  if (!can_insert_into_leaf(node, row)) {
+    return false;
+  }
+
+  if (!is_valid_insert_position(node, cell_num, row->id)) {
+    return false;
+  }
+
+  leaf_node_insert_unchecked(node, cell_num, row);
+
+  return true;
+}
+
 static void leaf_node_shift_right(void* node, uint32_t cell_num) {
   uint32_t num_cells = leaf_node_num_cells(node);
 
@@ -256,4 +259,49 @@ static void leaf_node_shift_left(void* node, uint32_t cell_num) {
   void* dest = leaf_node_cell(node, cell_num);
 
   memmove(dest, src, LEAF_NODE_CELL_SIZE * (num_cells - cell_num - 1));
+}
+
+static bool can_insert_into_leaf(const void* node, const Row* row) {
+  if (node == NULL || row == NULL) {
+    return false;
+  }
+
+  if (get_node_type(node) != NODE_LEAF) {
+    return false;
+  }
+
+  return leaf_node_num_cells(node) < LEAF_NODE_MAX_CELLS;
+}
+
+static bool is_valid_insert_position(const void* node, uint32_t cell_num,
+                                     uint32_t key) {
+  uint32_t num_cells = leaf_node_num_cells(node);
+
+  if (cell_num > num_cells) {
+    return false;
+  }
+
+  if (cell_num > 0 && leaf_node_key(node, cell_num - 1) >= key) {
+    return false;
+  }
+
+  if (cell_num < num_cells && leaf_node_key(node, cell_num) <= key) {
+    return false;
+  }
+
+  return true;
+}
+
+static void leaf_node_insert_unchecked(void* node, uint32_t cell_num,
+                                       const Row* row) {
+  uint32_t num_cells = leaf_node_num_cells(node);
+
+  leaf_node_shift_right(node, cell_num);
+
+  set_leaf_node_key(node, cell_num, row->id);
+
+  void* dest = leaf_node_value(node, cell_num);
+  serialize_row(row, dest);
+
+  set_leaf_node_num_cells(node, num_cells + 1);
 }

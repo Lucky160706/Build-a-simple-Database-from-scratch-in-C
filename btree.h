@@ -115,4 +115,9 @@ bool leaf_node_insert(void* node, const Row* row);
 // Return true on success or false if the key does not exist.
 bool leaf_node_delete(void* node, uint32_t key);
 
+// Insert a row at a known leaf cell position.
+// Return false if the insertion violates capacity,
+// position, or sorted key constraints.
+bool leaf_node_insert_at(void* node, uint32_t cell_num, const Row* row);
+
 #endif  // BTREE_H
