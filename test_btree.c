@@ -186,7 +186,153 @@ static void test_invalid_cell_count(void) {
   printf("[PASS] Invalid cell count rejection\n");
 }
 
-// Run all B-tree leaf insertion tests.
+typedef struct {
+  uint32_t key;
+  uint32_t expected_lower_bound;
+  uint32_t expected_exact;
+} SearchTestCase;
+
+// Initialize a leaf node with four sorted records.
+static void populate_search_node(void* node) {
+  initialize_leaf_node(node);
+
+  Row rows[] = {{100, "Adam", "adam@gmail.com"},
+                {300, "Bob", "bob@gmail.com"},
+                {500, "Charlie", "charlie@gmail.com"},
+                {700, "David", "david@gmail.com"}};
+
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+    assert(leaf_node_insert(node, &rows[i]));
+  }
+}
+
+// Verify binary lower-bound search and exact key lookup.
+static void test_binary_search(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+  populate_search_node(node);
+
+  SearchTestCase cases[] = {
+      {0, 0, INVALID_CELL_NUM},   {100, 0, 0},
+      {200, 1, INVALID_CELL_NUM}, {300, 1, 1},
+      {400, 2, INVALID_CELL_NUM}, {500, 2, 2},
+      {600, 3, INVALID_CELL_NUM}, {700, 3, 3},
+      {800, 4, INVALID_CELL_NUM}, {UINT32_MAX, 4, INVALID_CELL_NUM}};
+
+  unsigned char snapshot[PAGE_SIZE];
+  memcpy(snapshot, node, PAGE_SIZE);
+
+  size_t num_cases = sizeof(cases) / sizeof(cases[0]);
+
+  for (size_t i = 0; i < num_cases; i++) {
+    assert(leaf_node_find(node, cases[i].key) == cases[i].expected_lower_bound);
+
+    assert(leaf_node_find_exact(node, cases[i].key) == cases[i].expected_exact);
+  }
+
+  // Search operations must not modify the node.
+  assert(memcmp(snapshot, node, PAGE_SIZE) == 0);
+
+  printf("[PASS] Binary lower-bound search\n");
+  printf("[PASS] Exact key lookup\n");
+}
+
+// Verify search behavior on an empty leaf node.
+static void test_empty_leaf_search(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+  initialize_leaf_node(node);
+
+  uint32_t keys[] = {0, 100, UINT32_MAX};
+
+  for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+    assert(leaf_node_find(node, keys[i]) == 0);
+
+    assert(leaf_node_find_exact(node, keys[i]) == INVALID_CELL_NUM);
+  }
+
+  printf("[PASS] Empty leaf search\n");
+}
+
+// Verify search behavior on a full leaf node.
+static void test_full_leaf_search(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+  initialize_leaf_node(node);
+
+  // Insert even keys: 2, 4, 6, ...
+  for (uint32_t i = 1; i <= LEAF_NODE_MAX_CELLS; i++) {
+    Row row = {i * 2, "User", "user@gmail.com"};
+
+    assert(leaf_node_insert(node, &row));
+  }
+
+  assert(leaf_node_num_cells(node) == LEAF_NODE_MAX_CELLS);
+
+  for (uint32_t i = 0; i < LEAF_NODE_MAX_CELLS; i++) {
+    uint32_t key = (i + 1) * 2;
+
+    // Existing key.
+    assert(leaf_node_find(node, key) == i);
+    assert(leaf_node_find_exact(node, key) == i);
+
+    // Missing key immediately before an existing key.
+    assert(leaf_node_find(node, key - 1) == i);
+
+    assert(leaf_node_find_exact(node, key - 1) == INVALID_CELL_NUM);
+  }
+
+  // Search beyond the largest key.
+  assert(leaf_node_find(node, UINT32_MAX) == LEAF_NODE_MAX_CELLS);
+
+  assert(leaf_node_find_exact(node, UINT32_MAX) == INVALID_CELL_NUM);
+
+  printf("[PASS] Full leaf search\n");
+}
+
+// Verify lookup of minimum and maximum uint32_t keys.
+static void test_search_boundary_keys(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+  initialize_leaf_node(node);
+
+  Row minimum = {0, "Min", "min@gmail.com"};
+  Row maximum = {UINT32_MAX, "Max", "max@gmail.com"};
+
+  assert(leaf_node_insert(node, &maximum));
+  assert(leaf_node_insert(node, &minimum));
+
+  assert(leaf_node_find(node, 0) == 0);
+  assert(leaf_node_find_exact(node, 0) == 0);
+
+  assert(leaf_node_find(node, UINT32_MAX) == 1);
+  assert(leaf_node_find_exact(node, UINT32_MAX) == 1);
+
+  assert(leaf_node_find(node, 100) == 1);
+  assert(leaf_node_find_exact(node, 100) == INVALID_CELL_NUM);
+
+  printf("[PASS] Boundary key search\n");
+}
+
+// Verify exact lookup rejects invalid nodes.
+static void test_invalid_search(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+  initialize_leaf_node(node);
+
+  // NULL node.
+  assert(leaf_node_find_exact(NULL, 100) == INVALID_CELL_NUM);
+
+  // Invalid node type.
+  set_node_type(node, NODE_INTERNAL);
+
+  assert(leaf_node_find_exact(node, 100) == INVALID_CELL_NUM);
+
+  // Corrupted cell count.
+  initialize_leaf_node(node);
+  set_leaf_node_num_cells(node, LEAF_NODE_MAX_CELLS + 1);
+
+  assert(leaf_node_find_exact(node, 100) == INVALID_CELL_NUM);
+
+  printf("[PASS] Invalid node search\n");
+}
+
+// Run all B-tree insertion and search tests.
 int main(void) {
   printf("Running B-tree insertion tests...\n\n");
 
@@ -198,7 +344,15 @@ int main(void) {
   test_invalid_insert();
   test_invalid_cell_count();
 
-  printf("\nAll B-tree insertion tests passed!\n");
+  printf("\nRunning B-tree search tests...\n\n");
+
+  test_binary_search();
+  test_empty_leaf_search();
+  test_full_leaf_search();
+  test_search_boundary_keys();
+  test_invalid_search();
+
+  printf("\nAll B-tree tests passed!\n");
 
   return 0;
 }
