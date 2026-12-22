@@ -1,7 +1,6 @@
 #ifndef DB_H
 #define DB_H
 
-#include "btree.h"
 #include "table.h"
 
 // Open a database and initialize its root node if necessary.

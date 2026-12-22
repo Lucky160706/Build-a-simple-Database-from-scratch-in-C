@@ -16,7 +16,8 @@ typedef struct {
   off_t file_length;  // Total file size in bytes, including metadata
 
   uint32_t num_pages;  // Track the next available page number, including pages
-                       // not yet saved to disk.
+                       // not yet saved to disk. Or also the total number of
+                       // logical pages, including unsaved pages.
 
   void* pages[TABLE_MAX_PAGES];  // Array of cached page pointers
 } Pager;
@@ -31,6 +32,10 @@ void free_pager(Pager* pager);
 Pager* pager_open(const char* filename);
 
 // Retrieve a cached page, load it from disk, or allocate a new page.
+//
+// Parameter:
+// - pager: Manages the database file and cached pages.
+// - page_num: Zero-based logical page number, excluding the metadata page.
 void* get_page(Pager* pager, uint32_t page_num);
 
 // Return the next unused logical page number.

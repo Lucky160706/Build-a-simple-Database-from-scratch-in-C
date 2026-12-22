@@ -10,26 +10,30 @@
 
 typedef struct {
   Table* table;       // Point to the associated table
-  uint32_t row_num;   // Current logical row index
+  uint32_t page_num;  // Logical page containing the current node
+  uint32_t cell_num;  // Cell index within the current node
   bool end_of_table;  // Whether the cursor has reached the end
 } Cursor;
 
-// Create a cursor positioned at the beginning of the table.
+// Create a Cursor pointing to the first record in the table.
+// Return NULL on failure.
 Cursor* table_start(Table* table);
 
-// Create a cursor positioned after the last valid row.
+// Create a Cursor pointing one position past the last record.
+// Return NULL on failure.
 Cursor* table_end(Table* table);
 
-// Return a borrowed pointer to the current row's storage,
-// or NULL on failure.
+// Return a borrowed pointer to the serialized row at the Cursor.
+// Return NULL if the Cursor does not reference a valid record.
 void* cursor_value(Cursor* cursor);
 
-// Advance the cursor to the next row.
-void cursor_advance(Cursor* cursor);
+// Advance the Cursor to the next record.
+// Return true on success, or false on failure.
+bool cursor_advance(Cursor* cursor);
 
-// Reposition the cursor at the specified logical row.
-// Return false if the requested position is invalid.
-bool cursor_seek(Cursor* cursor, uint32_t row_num);
+// Move the Cursor to a specified page and cell position.
+// Return true on success, or false on failure.
+bool cursor_seek(Cursor* cursor, uint32_t page_num, uint32_t cell_num);
 
 // Release the cursor without freeing the associated table.
 void free_cursor(Cursor* cursor);

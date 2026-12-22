@@ -10,11 +10,11 @@
 
 #define TABLE_MAX_ROWS (ROWS_PER_PAGE * TABLE_MAX_PAGES)
 
-// In-memory table with page-based storage
+// Represents a database table organized as a B+ tree.
 typedef struct {
-  uint32_t num_rows;       // Total valid records
-  Pager* pager;            // Manage database pages
-  uint32_t root_page_num;  // Logical page number of the root node
+  uint32_t num_rows;       // Total number of records across all leaf nodes.
+  Pager* pager;            // Manages page allocation, caching, and disk I/O.
+  uint32_t root_page_num;  // Zero-based logical page number of the root node.
 } Table;
 
 // Allocate a new Table and take ownership of the provided Pager.
