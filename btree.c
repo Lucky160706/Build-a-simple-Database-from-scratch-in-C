@@ -117,16 +117,23 @@ bool validate_root_leaf(const void* node) {
 uint32_t leaf_node_find(const void* node, uint32_t key) {
   uint32_t num_cells = leaf_node_num_cells(node);
 
-  uint32_t cell_num = 0;
+  int left = 0;
+  int right = (int)num_cells - 1;
 
-  while (cell_num != num_cells) {
-    uint32_t current_key = leaf_node_key(node, cell_num);
+  uint32_t ans = num_cells;
+
+  while (left <= right) {
+    int mid = left + (right - left) / 2;
+
+    uint32_t current_key = leaf_node_key(node, (uint32_t)mid);
     if (current_key >= key) {
-      return cell_num;
+      ans = (uint32_t)mid;
+      right = mid - 1;
+    } else {
+      left = mid + 1;
     }
-    cell_num++;
   }
-  return num_cells;
+  return ans;
 }
 
 bool leaf_node_insert(void* node, const Row* row) {
