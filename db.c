@@ -4,27 +4,13 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include "btree.h"
+
 Table* db_open(const char* filename) {
   Pager* pager = pager_open(filename);
 
   if (pager == NULL) {
     fprintf(stderr, "Cannot allocate pager.\n");
-    return NULL;
-  }
-
-  // Calculate the number of physical pages, including the metadata
-  off_t num_disk_pages = pager->file_length / PAGE_SIZE;
-
-  // Exclude metadata pages from the data page count
-  off_t num_data_pages = 0;
-
-  if (num_disk_pages >= METADATA_PAGE_COUNT) {
-    num_data_pages = num_disk_pages - METADATA_PAGE_COUNT;
-  }
-
-  // Reject databases exceeding the page capacity.
-  if (num_data_pages > TABLE_MAX_PAGES) {
-    free_pager(pager);
     return NULL;
   }
 
@@ -42,23 +28,27 @@ Table* db_open(const char* filename) {
     return NULL;
   }
 
-  // Calculate the minimum number of data pages required.
-  uint32_t required_pages = (num_rows + ROWS_PER_PAGE - 1) / ROWS_PER_PAGE;
-
-  // Reject databases without enough pages to store their rows.
-  if (required_pages > num_data_pages) {
-    printf("%d %lld\n", required_pages, num_data_pages);
-    free_pager(pager);
-    return NULL;
-  }
-
-  // Allocate and initialize the Table.
+  // Allocate the Table and transfer Pager ownership to it.
   Table* table = new_table(pager);
 
   if (table == NULL) {
     fprintf(stderr, "Cannot allocate table.\n");
     free_pager(pager);
     return NULL;
+  }
+
+  // Initialize the root only when creating a new database
+  if (pager->file_length == 0) {
+    void* root_node = get_page(pager, table->root_page_num);
+
+    if (root_node == NULL) {
+      free_table(table);
+      return NULL;
+    }
+
+    initialize_leaf_node(root_node);
+
+    set_node_root(root_node, true);
   }
 
   // Restore the row count from metadata
