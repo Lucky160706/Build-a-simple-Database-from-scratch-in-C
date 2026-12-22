@@ -14,10 +14,6 @@ static bool is_valid_cursor(const Cursor* cursor);
 // Return NULL if the page or leaf node is invalid.
 static void* get_valid_leaf_node(Table* table, uint32_t page_num);
 
-// Retrieve and validate the root leaf node.
-// Return NULL if the root is invalid.
-static const void* get_valid_root_leaf(Table* table);
-
 // Allocate and initialize a Cursor at the specified position.
 // Return NULL on allocation failure.
 static Cursor* new_cursor(Table* table, uint32_t page_num, uint32_t cell_num,
@@ -129,6 +125,25 @@ bool cursor_seek(Cursor* cursor, uint32_t page_num, uint32_t cell_num) {
 
 void free_cursor(Cursor* cursor) { free(cursor); }
 
+void* get_valid_root_leaf(Table* table) {
+  if (!is_valid_table(table)) {
+    return NULL;
+  }
+
+  // The root page number must be within the valid range [0, num_pages).
+  if (table->root_page_num >= table->pager->num_pages) {
+    return NULL;
+  }
+
+  void* root_node = get_page(table->pager, table->root_page_num);
+
+  if (!validate_root_leaf(root_node)) {
+    return NULL;
+  }
+
+  return root_node;
+}
+
 static bool is_valid_table(const Table* table) {
   return table != NULL && table->pager != NULL;
 }
@@ -164,25 +179,6 @@ static void* get_valid_leaf_node(Table* table, uint32_t page_num) {
   }
 
   return node;
-}
-
-static const void* get_valid_root_leaf(Table* table) {
-  if (!is_valid_table(table)) {
-    return NULL;
-  }
-
-  // The root page number must be within the valid range [0, num_pages).
-  if (table->root_page_num >= table->pager->num_pages) {
-    return NULL;
-  }
-
-  const void* root_node = get_page(table->pager, table->root_page_num);
-
-  if (!validate_root_leaf(root_node)) {
-    return NULL;
-  }
-
-  return root_node;
 }
 
 static Cursor* new_cursor(Table* table, uint32_t page_num, uint32_t cell_num,

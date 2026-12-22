@@ -5,9 +5,79 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "btree.h"
 #include "cursor.h"
 #include "row.h"
 #include "table.h"
+
+static PrepareResult prepare_insert(InputBuffer* input_buffer,
+                                    Statement* statement);
+
+static PrepareResult prepare_delete(InputBuffer* input_buffer,
+                                    Statement* statement);
+
+static PrepareResult prepare_update(InputBuffer* input_buffer,
+                                    Statement* statement);
+
+static PrepareResult prepare_batch_set(InputBuffer* input_buffer,
+                                       Statement* statement);
+
+// Insert the row into the leaf node in sorted key order.
+// Return an execution error if insertion fails.
+static ExecuteResult execute_insert(const Statement* statement, Table* table);
+
+// Traverse the B+ tree and print all stored records.
+static ExecuteResult execute_select(Table* table);
+
+// Delete an existing record using its primary key.
+// Return EXECUTE_ROW_NOT_FOUND if the key does not exist.
+static ExecuteResult execute_delete(const Statement* statement, Table* table);
+
+// Update an existing record using its primary key.
+// Return EXECUTE_ROW_NOT_FOUND if the key does not exist.
+static ExecuteResult execute_update(const Statement* statement, Table* table);
+
+// Atomically update multiple rows using binary search.
+// Validate all target keys before modifying any records.
+static ExecuteResult execute_batch_set(const Statement* statement,
+                                       Table* table);
+
+PrepareResult prepare_statement(InputBuffer* input_buffer,
+                                Statement* statement) {
+  if (strncmp(input_buffer->buffer, "insert", 6) == 0) {
+    return prepare_insert(input_buffer, statement);
+  } else if (strcmp(input_buffer->buffer, "select") == 0) {
+    statement->type = STATEMENT_SELECT;
+  } else if (strncmp(input_buffer->buffer, "delete", 6) == 0) {
+    return prepare_delete(input_buffer, statement);
+  } else if (strncmp(input_buffer->buffer, "update", 6) == 0) {
+    return prepare_update(input_buffer, statement);
+  } else if (strncmp(input_buffer->buffer, "batch_set", 9) == 0) {
+    return prepare_batch_set(input_buffer, statement);
+  } else {
+    return PREPARE_UNRECOGNIZED_STATEMENT;
+  }
+
+  return PREPARE_SUCCESS;
+}
+
+ExecuteResult execute_statement(const Statement* statement, Table* table) {
+  switch (statement->type) {
+    case STATEMENT_INSERT:
+      print_row(&statement->row_to_insert);
+      return execute_insert(statement, table);
+    case STATEMENT_SELECT:
+      return execute_select(table);
+    case STATEMENT_DELETE:
+      return execute_delete(statement, table);
+    case STATEMENT_UPDATE:
+      return execute_update(statement, table);
+    case STATEMENT_BATCH_SET:
+      return execute_batch_set(statement, table);
+  }
+
+  return EXECUTE_SUCCESS;
+}
 
 static PrepareResult prepare_insert(InputBuffer* input_buffer,
                                     Statement* statement) {
@@ -210,47 +280,48 @@ static PrepareResult prepare_batch_set(InputBuffer* input_buffer,
   return PREPARE_SUCCESS;
 }
 
-// Insert a new row using a cursor positioned at the end.
+// Insert the row into the leaf node in sorted key order.
 // Return an execution error if insertion fails.
 static ExecuteResult execute_insert(const Statement* statement, Table* table) {
-  // Check whether the table is full
-  if (table->num_rows >= TABLE_MAX_ROWS) {
-    return EXECUTE_TABLE_FULL;
-  }
-
-  Cursor* cursor = table_end(table);
-
-  if (cursor == NULL) {
-    return EXECUTION_OUT_OF_MEMORY;
-  }
-
-  void* slot = cursor_value(cursor);
-
-  // Handle storage access failure
-  if (slot == NULL) {
-    free_cursor(cursor);
+  if (statement == NULL) {
     return EXECUTE_STORAGE_ERROR;
   }
 
-  // Serialize the row into the slot
-  serialize_row(&statement->row_to_insert, slot);
+  void* node = get_valid_root_leaf(table);
 
-  table->num_rows++;
+  if (node == NULL) {
+    return EXECUTE_STORAGE_ERROR;
+  }
 
-  free_cursor(cursor);
+  const Row* row = &statement->row_to_insert;
+
+  if (leaf_node_find_exact(node, row->id) != INVALID_CELL_NUM) {
+    return EXECUTE_DUPLICATE_KEY;
+  }
+
+  // Reject insertion if the leaf node is full.
+  if (leaf_node_num_cells(node) >= LEAF_NODE_MAX_CELLS) {
+    return EXECUTE_TABLE_FULL;
+  }
+
+  // Insert the row in sorted key order.
+  if (!leaf_node_insert(node, row)) {
+    return EXECUTE_STORAGE_ERROR;
+  }
+
+  ++table->num_rows;
 
   return EXECUTE_SUCCESS;
 }
 
-// Delete the first row matching the specified ID using a cursor.
-// Validate all affected rows before shifting data.
+// Traverse the B+ tree and print all stored records.
 static ExecuteResult execute_select(Table* table) {
   Row row;
 
   Cursor* cursor = table_start(table);
 
   if (cursor == NULL) {
-    return EXECUTION_OUT_OF_MEMORY;
+    return EXECUTE_STORAGE_ERROR;
   }
 
   while (!cursor->end_of_table) {
@@ -264,7 +335,10 @@ static ExecuteResult execute_select(Table* table) {
     deserialize_row(slot, &row);
     print_row(&row);
 
-    cursor_advance(cursor);
+    if (!cursor_advance(cursor)) {
+      free_cursor(cursor);
+      return EXECUTE_STORAGE_ERROR;
+    }
   }
 
   free_cursor(cursor);
@@ -272,229 +346,104 @@ static ExecuteResult execute_select(Table* table) {
   return EXECUTE_SUCCESS;
 }
 
+// Delete an existing record using its primary key.
+// Return EXECUTE_ROW_NOT_FOUND if the key does not exist.
 static ExecuteResult execute_delete(const Statement* statement, Table* table) {
-  // Obtain the id of deleting row
-  uint32_t id = statement->id_to_delete;
-
-  uint32_t delete_index = UINT32_MAX;
-
-  Row row;
-
-  Cursor* cursor = table_start(table);
-
-  if (cursor == NULL) {
-    return EXECUTION_OUT_OF_MEMORY;
-  }
-
-  while (!cursor->end_of_table) {
-    const void* slot = cursor_value(cursor);
-
-    if (slot == NULL) {
-      free_cursor(cursor);
-      return EXECUTE_STORAGE_ERROR;
-    }
-
-    deserialize_row(slot, &row);
-    if (row.id == id) {
-      delete_index = cursor->row_num;
-      break;
-    }
-
-    cursor_advance(cursor);
-  }
-
-  if (delete_index == UINT32_MAX) {
-    free_cursor(cursor);
-    return EXECUTE_ROW_NOT_FOUND;
-  }
-
-  //
-  // Shift all the rows back to 1 index
-  //
-
-  // Validation phase: Ensure all affected rows are accessible
-  // before modifying any data.
-  while (!cursor->end_of_table) {
-    if (cursor_value(cursor) == NULL) {
-      free_cursor(cursor);
-      return EXECUTE_STORAGE_ERROR;
-    }
-
-    cursor_advance(cursor);
-  }
-
-  if (!cursor_seek(cursor, delete_index)) {
-    free_cursor(cursor);
+  if (statement == NULL) {
     return EXECUTE_STORAGE_ERROR;
   }
 
-  // Commit phase: Shift subsequent rows one position to the left.
-  // All required pages have already been loaded into the cache.
-  while (cursor->row_num + 1 < table->num_rows) {
-    void* destination = cursor_value(cursor);
+  void* node = get_valid_root_leaf(table);
 
-    cursor_advance(cursor);
+  if (node == NULL) {
+    return EXECUTE_STORAGE_ERROR;
+  }
 
-    const void* source = cursor_value(cursor);
+  // Retrieve the target key.
+  uint32_t key = statement->id_to_delete;
 
-    memmove(destination, source, ROW_SIZE);
+  if (!leaf_node_delete(node, key)) {
+    return EXECUTE_ROW_NOT_FOUND;
   }
 
   // Decrease the row count after successful deletion.
   --table->num_rows;
 
-  free_cursor(cursor);
-
   return EXECUTE_SUCCESS;
 }
 
-// Update the first row matching the specified ID
-// Return an execution error if the operation fails.
+// Update an existing record using its primary key.
+// Return EXECUTE_ROW_NOT_FOUND if the key does not exist.
 static ExecuteResult execute_update(const Statement* statement, Table* table) {
   // Obtain the target row ID
-  uint32_t id = (statement->row_to_update).id;
-  uint32_t update_index = UINT32_MAX;
 
-  Row row;
-
-  Cursor* cursor = table_start(table);
-
-  if (cursor == NULL) {
-    return EXECUTION_OUT_OF_MEMORY;
-  }
-
-  while (!cursor->end_of_table) {
-    const void* slot = cursor_value(cursor);
-
-    if (slot == NULL) {
-      free_cursor(cursor);
-      return EXECUTE_STORAGE_ERROR;
-    }
-    deserialize_row(slot, &row);
-    if (row.id == id) {
-      update_index = cursor->row_num;
-      break;
-    }
-
-    cursor_advance(cursor);
-  }
-
-  if (update_index == UINT32_MAX) {
-    free_cursor(cursor);
-    return EXECUTE_ROW_NOT_FOUND;
-  }
-
-  void* destination = cursor_value(cursor);
-
-  if (destination == NULL) {
-    free_cursor(cursor);
+  if (statement == NULL) {
     return EXECUTE_STORAGE_ERROR;
   }
 
-  serialize_row(&statement->row_to_update, destination);
+  void* root_node = get_valid_root_leaf(table);
 
-  free_cursor(cursor);
+  // Ensure the root page contains a valid leaf node.
+  if (root_node == NULL) {
+    return EXECUTE_STORAGE_ERROR;
+  }
+
+  uint32_t key = (statement->row_to_update).id;
+
+  uint32_t cell_num = leaf_node_find_exact(root_node, key);
+
+  // Reject updates when the target key does not exist.
+  if (cell_num == INVALID_CELL_NUM) {
+    return EXECUTE_ROW_NOT_FOUND;
+  }
+
+  void* dest = leaf_node_value(root_node, cell_num);
+
+  serialize_row(&statement->row_to_update, dest);
+
   return EXECUTE_SUCCESS;
 }
 
-// Atomically update multiple rows using a cursor.
-// Validate all target rows before modifying any data.
 static ExecuteResult execute_batch_set(const Statement* statement,
                                        Table* table) {
+  if (statement == NULL) {
+    return EXECUTE_STORAGE_ERROR;
+  }
+
   const BatchUpdate* batch = &statement->batch_to_update;
+
+  // Reject invalid batch sizes.
+  if (batch->num_updates == 0 || batch->num_updates > MAX_BATCH_SIZE) {
+    return EXECUTE_STORAGE_ERROR;
+  }
 
   uint32_t update_indices[MAX_BATCH_SIZE];
 
-  Row row;
+  void* root_node = get_valid_root_leaf(table);
 
-  Cursor* cursor = table_start(table);
-
-  if (cursor == NULL) {
-    return EXECUTION_OUT_OF_MEMORY;
+  if (root_node == NULL) {
+    return EXECUTE_STORAGE_ERROR;
   }
 
   // Validate all target IDs before modifying any rows.
   for (uint32_t update_idx = 0; update_idx < batch->num_updates; update_idx++) {
-    uint32_t id = batch->rows[update_idx].id;
+    uint32_t key = batch->rows[update_idx].id;
 
-    uint32_t found_idx = UINT32_MAX;
+    uint32_t cell_num = leaf_node_find_exact(root_node, key);
 
-    while (!cursor->end_of_table) {
-      const void* slot = cursor_value(cursor);
-
-      if (slot == NULL) {
-        free_cursor(cursor);
-        return EXECUTE_STORAGE_ERROR;
-      }
-
-      deserialize_row(slot, &row);
-      if (row.id == id) {
-        found_idx = cursor->row_num;
-        break;
-      }
-
-      cursor_advance(cursor);
-    }
-
-    if (found_idx == UINT32_MAX) {
-      free_cursor(cursor);
+    // Reject the entire batch if any target key is missing.
+    if (cell_num == INVALID_CELL_NUM) {
       return EXECUTE_ROW_NOT_FOUND;
     }
 
-    update_indices[update_idx] = found_idx;
-
-    if (!cursor_seek(cursor, 0)) {
-      free_cursor(cursor);
-      return EXECUTE_STORAGE_ERROR;
-    }
+    update_indices[update_idx] = cell_num;
   }
 
   // Commit all validated updates.
   for (uint32_t update_idx = 0; update_idx < batch->num_updates; update_idx++) {
-    cursor_seek(cursor, update_indices[update_idx]);
+    void* dest = leaf_node_value(root_node, update_indices[update_idx]);
 
-    void* slot = cursor_value(cursor);
-
-    serialize_row(&batch->rows[update_idx], slot);
-  }
-
-  free_cursor(cursor);
-
-  return EXECUTE_SUCCESS;
-}
-
-PrepareResult prepare_statement(InputBuffer* input_buffer,
-                                Statement* statement) {
-  if (strncmp(input_buffer->buffer, "insert", 6) == 0) {
-    return prepare_insert(input_buffer, statement);
-  } else if (strcmp(input_buffer->buffer, "select") == 0) {
-    statement->type = STATEMENT_SELECT;
-  } else if (strncmp(input_buffer->buffer, "delete", 6) == 0) {
-    return prepare_delete(input_buffer, statement);
-  } else if (strncmp(input_buffer->buffer, "update", 6) == 0) {
-    return prepare_update(input_buffer, statement);
-  } else if (strncmp(input_buffer->buffer, "batch_set", 9) == 0) {
-    return prepare_batch_set(input_buffer, statement);
-  } else {
-    return PREPARE_UNRECOGNIZED_STATEMENT;
-  }
-
-  return PREPARE_SUCCESS;
-}
-
-ExecuteResult execute_statement(const Statement* statement, Table* table) {
-  switch (statement->type) {
-    case STATEMENT_INSERT:
-      print_row(&statement->row_to_insert);
-      return execute_insert(statement, table);
-    case STATEMENT_SELECT:
-      return execute_select(table);
-    case STATEMENT_DELETE:
-      return execute_delete(statement, table);
-    case STATEMENT_UPDATE:
-      return execute_update(statement, table);
-    case STATEMENT_BATCH_SET:
-      return execute_batch_set(statement, table);
+    serialize_row(&batch->rows[update_idx], dest);
   }
 
   return EXECUTE_SUCCESS;

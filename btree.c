@@ -8,6 +8,9 @@
 // starting at the specified insertion position.
 static void leaf_node_shift_right(void* node, uint32_t cell_num);
 
+// Shift all cells after cell_num one position to the left.
+static void leaf_node_shift_left(void* node, uint32_t cell_num);
+
 NodeType get_node_type(const void* node) {
   uint8_t type;
 
@@ -172,6 +175,8 @@ bool leaf_node_insert(void* node, const Row* row) {
     return false;
   }
 
+  // Not using leaf_node_find_exact because we can insert even though the key
+  // does not exist
   uint32_t cell_num = leaf_node_find(node, key);
 
   // Reject inserting duplicate keys.
@@ -191,6 +196,37 @@ bool leaf_node_insert(void* node, const Row* row) {
   return true;
 }
 
+bool leaf_node_delete(void* node, uint32_t key) {
+  if (node == NULL) {
+    return false;
+  }
+
+  if (get_node_type(node) != NODE_LEAF) {
+    return false;
+  }
+
+  uint32_t num_cells = leaf_node_num_cells(node);
+
+  // num_cells = LEAF_NODE_MAX_CELLS is accepted because delete is allowed when
+  // table is full.
+  if (num_cells > LEAF_NODE_MAX_CELLS) {
+    return false;
+  }
+
+  // Locate the cell containing the target key.
+  uint32_t cell_num = leaf_node_find_exact(node, key);
+
+  if (cell_num == INVALID_CELL_NUM) {
+    return false;
+  }
+
+  leaf_node_shift_left(node, cell_num);
+
+  set_leaf_node_num_cells(node, num_cells - 1);
+
+  return true;
+}
+
 static void leaf_node_shift_right(void* node, uint32_t cell_num) {
   uint32_t num_cells = leaf_node_num_cells(node);
 
@@ -203,4 +239,21 @@ static void leaf_node_shift_right(void* node, uint32_t cell_num) {
   void* dest = leaf_node_cell(node, cell_num + 1);
 
   memmove(dest, src, LEAF_NODE_CELL_SIZE * (num_cells - cell_num));
+}
+
+// Shift all cells after cell_num one position to the left.
+static void leaf_node_shift_left(void* node, uint32_t cell_num) {
+  uint32_t num_cells = leaf_node_num_cells(node);
+
+  // No shifting is needed if the leaf is empty
+  // or the target is the last cell or beyond.
+  if (num_cells == 0 || cell_num >= num_cells - 1) {
+    return;
+  }
+
+  const void* src = leaf_node_cell_const(node, cell_num + 1);
+
+  void* dest = leaf_node_cell(node, cell_num);
+
+  memmove(dest, src, LEAF_NODE_CELL_SIZE * (num_cells - cell_num - 1));
 }

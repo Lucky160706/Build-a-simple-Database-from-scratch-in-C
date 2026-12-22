@@ -36,6 +36,7 @@ typedef enum {
   EXECUTION_OUT_OF_MEMORY,
   EXECUTE_ROW_NOT_FOUND,
   EXECUTE_STORAGE_ERROR,
+  EXECUTE_DUPLICATE_KEY,
 } ExecuteResult;
 
 typedef struct {

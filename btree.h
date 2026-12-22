@@ -111,4 +111,8 @@ uint32_t leaf_node_find_exact(const void* node, uint32_t key);
 // Return true on success, or false on failure.
 bool leaf_node_insert(void* node, const Row* row);
 
+// Delete the cell containing key.
+// Return true on success or false if the key does not exist.
+bool leaf_node_delete(void* node, uint32_t key);
+
 #endif  // BTREE_H

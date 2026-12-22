@@ -1,9 +1,34 @@
+// Unit tests for B+ tree leaf insertion, search, and deletion.
+// Build without NDEBUG so assertions and test operations remain enabled.
 #include <assert.h>
+#include <inttypes.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "btree.h"
 #include "row.h"
+
+#ifdef NDEBUG
+#error "Build test_btree.c without NDEBUG"
+#endif
+
+typedef struct {
+  uint32_t key;
+  uint32_t expected_lower_bound;
+  uint32_t expected_exact;
+} SearchTestCase;
+
+typedef void (*TestFunction)(void);
+
+typedef struct {
+  const char* name;
+  TestFunction run;
+} TestCase;
+
+// -----------------------------------------------------------------------------
+// Shared test helpers
+// -----------------------------------------------------------------------------
 
 // Verify the key and serialized Row at a specified cell.
 static void assert_cell(void* node, uint32_t cell_num, const Row* expected) {
@@ -17,6 +42,52 @@ static void assert_cell(void* node, uint32_t cell_num, const Row* expected) {
   assert(strcmp(actual.email, expected->email) == 0);
 }
 
+// Construct a deterministic record for a given key.
+static Row make_test_row(uint32_t key) {
+  Row row = {0};
+  row.id = key;
+  snprintf(row.username, sizeof(row.username), "user%" PRIu32, key);
+  snprintf(row.email, sizeof(row.email), "user%" PRIu32 "@test.com", key);
+  return row;
+}
+
+// Initialize a leaf node with four sorted records.
+static void populate_search_node(void* node) {
+  initialize_leaf_node(node);
+
+  Row rows[] = {{100, "Adam", "adam@gmail.com"},
+                {300, "Bob", "bob@gmail.com"},
+                {500, "Charlie", "charlie@gmail.com"},
+                {700, "David", "david@gmail.com"}};
+
+  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
+    assert(leaf_node_insert(node, &rows[i]));
+  }
+}
+
+// Populate a leaf with sequential keys: 100, 200, 300, ...
+static void populate_delete_node(void* node, uint32_t num_cells) {
+  initialize_leaf_node(node);
+  for (uint32_t i = 0; i < num_cells; i++) {
+    Row row = make_test_row((i + 1) * 100);
+    assert(leaf_node_insert(node, &row));
+  }
+}
+
+// Verify the cell count and all remaining records.
+static void assert_delete_keys(void* node, const uint32_t* expected_keys,
+                               uint32_t expected_count) {
+  assert(leaf_node_num_cells(node) == expected_count);
+  for (uint32_t i = 0; i < expected_count; i++) {
+    Row expected = make_test_row(expected_keys[i]);
+    assert_cell(node, i, &expected);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Insertion tests
+// -----------------------------------------------------------------------------
+
 // Verify insertion into an empty leaf node.
 static void test_empty_leaf_insert(void) {
   unsigned char node[PAGE_SIZE] = {0};
@@ -29,8 +100,6 @@ static void test_empty_leaf_insert(void) {
   assert(leaf_node_num_cells(node) == 1);
 
   assert_cell(node, 0, &row);
-
-  printf("[PASS] Empty leaf insertion\n");
 }
 
 // Verify sorted insertion at the beginning, middle, and end.
@@ -54,14 +123,12 @@ static void test_sorted_insert(void) {
     }
   }
 
-  uint32_t expected_indices[] = {1, 3, 0, 4, 2};
+  const uint32_t expected_indices[] = {1, 3, 0, 4, 2};
 
   // Verify that keys and Rows remain correctly associated.
   for (uint32_t i = 0; i < 5; i++) {
     assert_cell(node, i, &rows[expected_indices[i]]);
   }
-
-  printf("[PASS] Sorted insertion\n");
 }
 
 // Verify that duplicate keys are rejected without modifying the node.
@@ -84,8 +151,6 @@ static void test_duplicate_key(void) {
   assert(memcmp(snapshot, node, PAGE_SIZE) == 0);
 
   assert_cell(node, 0, &original);
-
-  printf("[PASS] Duplicate key rejection\n");
 }
 
 // Verify that insertion into a full leaf is rejected.
@@ -117,8 +182,6 @@ static void test_full_leaf(void) {
   assert(!leaf_node_insert(node, &extra));
   assert(leaf_node_num_cells(node) == LEAF_NODE_MAX_CELLS);
   assert(memcmp(snapshot, node, PAGE_SIZE) == 0);
-
-  printf("[PASS] Full leaf rejection\n");
 }
 
 // Verify insertion of minimum and maximum uint32_t keys.
@@ -136,8 +199,6 @@ static void test_boundary_keys(void) {
 
   assert_cell(node, 0, &minimum);
   assert_cell(node, 1, &maximum);
-
-  printf("[PASS] Boundary keys\n");
 }
 
 // Verify that invalid arguments and node types are rejected.
@@ -164,8 +225,6 @@ static void test_invalid_insert(void) {
 
   assert(!leaf_node_insert(node, &row));
   assert(memcmp(snapshot, node, PAGE_SIZE) == 0);
-
-  printf("[PASS] Invalid insertion\n");
 }
 
 // Verify rejection of a corrupted leaf cell count.
@@ -182,36 +241,18 @@ static void test_invalid_cell_count(void) {
 
   assert(!leaf_node_insert(node, &row));
   assert(memcmp(snapshot, node, PAGE_SIZE) == 0);
-
-  printf("[PASS] Invalid cell count rejection\n");
 }
 
-typedef struct {
-  uint32_t key;
-  uint32_t expected_lower_bound;
-  uint32_t expected_exact;
-} SearchTestCase;
-
-// Initialize a leaf node with four sorted records.
-static void populate_search_node(void* node) {
-  initialize_leaf_node(node);
-
-  Row rows[] = {{100, "Adam", "adam@gmail.com"},
-                {300, "Bob", "bob@gmail.com"},
-                {500, "Charlie", "charlie@gmail.com"},
-                {700, "David", "david@gmail.com"}};
-
-  for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
-    assert(leaf_node_insert(node, &rows[i]));
-  }
-}
+// -----------------------------------------------------------------------------
+// Search tests
+// -----------------------------------------------------------------------------
 
 // Verify binary lower-bound search and exact key lookup.
 static void test_binary_search(void) {
   unsigned char node[PAGE_SIZE] = {0};
   populate_search_node(node);
 
-  SearchTestCase cases[] = {
+  const SearchTestCase cases[] = {
       {0, 0, INVALID_CELL_NUM},   {100, 0, 0},
       {200, 1, INVALID_CELL_NUM}, {300, 1, 1},
       {400, 2, INVALID_CELL_NUM}, {500, 2, 2},
@@ -231,9 +272,6 @@ static void test_binary_search(void) {
 
   // Search operations must not modify the node.
   assert(memcmp(snapshot, node, PAGE_SIZE) == 0);
-
-  printf("[PASS] Binary lower-bound search\n");
-  printf("[PASS] Exact key lookup\n");
 }
 
 // Verify search behavior on an empty leaf node.
@@ -248,8 +286,6 @@ static void test_empty_leaf_search(void) {
 
     assert(leaf_node_find_exact(node, keys[i]) == INVALID_CELL_NUM);
   }
-
-  printf("[PASS] Empty leaf search\n");
 }
 
 // Verify search behavior on a full leaf node.
@@ -283,8 +319,6 @@ static void test_full_leaf_search(void) {
   assert(leaf_node_find(node, UINT32_MAX) == LEAF_NODE_MAX_CELLS);
 
   assert(leaf_node_find_exact(node, UINT32_MAX) == INVALID_CELL_NUM);
-
-  printf("[PASS] Full leaf search\n");
 }
 
 // Verify lookup of minimum and maximum uint32_t keys.
@@ -306,8 +340,6 @@ static void test_search_boundary_keys(void) {
 
   assert(leaf_node_find(node, 100) == 1);
   assert(leaf_node_find_exact(node, 100) == INVALID_CELL_NUM);
-
-  printf("[PASS] Boundary key search\n");
 }
 
 // Verify exact lookup rejects invalid nodes.
@@ -328,31 +360,194 @@ static void test_invalid_search(void) {
   set_leaf_node_num_cells(node, LEAF_NODE_MAX_CELLS + 1);
 
   assert(leaf_node_find_exact(node, 100) == INVALID_CELL_NUM);
-
-  printf("[PASS] Invalid node search\n");
 }
 
-// Run all B-tree insertion and search tests.
+// -----------------------------------------------------------------------------
+// Deletion tests
+// -----------------------------------------------------------------------------
+
+// Verify deletion of the first cell.
+static void test_delete_first(void) {
+  // Arrange.
+  unsigned char node[PAGE_SIZE] = {0};
+  populate_delete_node(node, 3);
+
+  // Act and assert success.
+  assert(leaf_node_delete(node, 100));
+
+  // Assert remaining records.
+  const uint32_t expected[] = {200, 300};
+
+  assert_delete_keys(node, expected, 2);
+}
+
+// Verify deletion of a middle cell.
+static void test_delete_middle(void) {
+  // Arrange.
+  unsigned char node[PAGE_SIZE] = {0};
+  populate_delete_node(node, 5);
+
+  // Act and assert success.
+  assert(leaf_node_delete(node, 300));
+
+  // Assert remaining records.
+  const uint32_t expected[] = {100, 200, 400, 500};
+
+  assert_delete_keys(node, expected, 4);
+}
+
+// Verify deletion of the last cell.
+static void test_delete_last(void) {
+  // Arrange.
+  unsigned char node[PAGE_SIZE] = {0};
+  populate_delete_node(node, 3);
+
+  // Act and assert success.
+  assert(leaf_node_delete(node, 300));
+
+  // Assert remaining records.
+  const uint32_t expected[] = {100, 200};
+
+  assert_delete_keys(node, expected, 2);
+}
+
+// Verify deletion of the only remaining cell.
+static void test_delete_only_cell(void) {
+  // Arrange.
+  unsigned char node[PAGE_SIZE] = {0};
+  populate_delete_node(node, 1);
+
+  // Act and assert success.
+  assert(leaf_node_delete(node, 100));
+  // Assert the leaf is empty.
+  assert_delete_keys(node, NULL, 0);
+}
+
+// Verify that deleting a missing key leaves the node unchanged.
+static void test_delete_missing_key(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+  populate_delete_node(node, 3);
+
+  unsigned char before[PAGE_SIZE];
+  memcpy(before, node, PAGE_SIZE);
+
+  assert(!leaf_node_delete(node, 250));
+  assert(!leaf_node_delete(node, 400));
+
+  assert(memcmp(before, node, PAGE_SIZE) == 0);
+}
+
+// Verify deletion from an empty leaf.
+static void test_delete_empty_leaf(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+  initialize_leaf_node(node);
+
+  assert(!leaf_node_delete(node, 100));
+  assert(leaf_node_num_cells(node) == 0);
+}
+
+// Verify that deletion is allowed when a leaf is full.
+static void test_delete_full_leaf(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+
+  populate_delete_node(node, LEAF_NODE_MAX_CELLS);
+
+  assert(leaf_node_delete(node, 100));
+
+  uint32_t expected[LEAF_NODE_MAX_CELLS - 1];
+
+  for (uint32_t i = 0; i < LEAF_NODE_MAX_CELLS - 1; i++) {
+    expected[i] = (i + 2) * 100;
+  }
+
+  assert_delete_keys(node, expected, LEAF_NODE_MAX_CELLS - 1);
+}
+
+// Verify rejection of invalid nodes.
+static void test_delete_invalid_node(void) {
+  assert(!leaf_node_delete(NULL, 100));
+
+  unsigned char node[PAGE_SIZE] = {0};
+  initialize_leaf_node(node);
+
+  set_node_type(node, NODE_INTERNAL);
+  assert(!leaf_node_delete(node, 100));
+
+  set_node_type(node, NODE_LEAF);
+  set_leaf_node_num_cells(node, LEAF_NODE_MAX_CELLS + 1);
+
+  assert(!leaf_node_delete(node, 100));
+}
+
+// Verify repeated deletion until the leaf becomes empty.
+static void test_delete_all(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+  populate_delete_node(node, LEAF_NODE_MAX_CELLS);
+
+  for (uint32_t i = 0; i < LEAF_NODE_MAX_CELLS; i++) {
+    uint32_t key = (i + 1) * 100;
+
+    assert(leaf_node_delete(node, key));
+    assert(leaf_node_find_exact(node, key) == INVALID_CELL_NUM);
+
+    assert(leaf_node_num_cells(node) == LEAF_NODE_MAX_CELLS - i - 1);
+  }
+
+  assert(leaf_node_num_cells(node) == 0);
+}
+
+// Run a test group and return the number of tests completed.
+static size_t run_tests(const char* group, const TestCase* tests, size_t count) {
+  printf("\n%s tests\n", group);
+  for (size_t i = 0; i < count; i++) {
+    printf("[ RUN  ] %s\n", tests[i].name);
+    fflush(stdout);
+    tests[i].run();
+    printf("[ PASS ] %s\n", tests[i].name);
+  }
+  return count;
+}
+
+// Run all leaf tests. Return zero if every assertion succeeds.
 int main(void) {
-  printf("Running B-tree insertion tests...\n\n");
+  size_t passed = 0;
 
-  test_empty_leaf_insert();
-  test_sorted_insert();
-  test_duplicate_key();
-  test_full_leaf();
-  test_boundary_keys();
-  test_invalid_insert();
-  test_invalid_cell_count();
+  const TestCase insertion_tests[] = {
+      {"empty_leaf_insert", test_empty_leaf_insert},
+      {"sorted_insert", test_sorted_insert},
+      {"duplicate_key", test_duplicate_key},
+      {"full_leaf", test_full_leaf},
+      {"boundary_keys", test_boundary_keys},
+      {"invalid_insert", test_invalid_insert},
+      {"invalid_cell_count", test_invalid_cell_count},
+  };
+  passed += run_tests("Insertion", insertion_tests,
+                      sizeof(insertion_tests) / sizeof(insertion_tests[0]));
 
-  printf("\nRunning B-tree search tests...\n\n");
+  const TestCase search_tests[] = {
+      {"binary_search", test_binary_search},
+      {"empty_leaf_search", test_empty_leaf_search},
+      {"full_leaf_search", test_full_leaf_search},
+      {"search_boundary_keys", test_search_boundary_keys},
+      {"invalid_search", test_invalid_search},
+  };
+  passed += run_tests("Search", search_tests,
+                      sizeof(search_tests) / sizeof(search_tests[0]));
 
-  test_binary_search();
-  test_empty_leaf_search();
-  test_full_leaf_search();
-  test_search_boundary_keys();
-  test_invalid_search();
+  const TestCase deletion_tests[] = {
+      {"delete_first", test_delete_first},
+      {"delete_middle", test_delete_middle},
+      {"delete_last", test_delete_last},
+      {"delete_only_cell", test_delete_only_cell},
+      {"delete_missing_key", test_delete_missing_key},
+      {"delete_empty_leaf", test_delete_empty_leaf},
+      {"delete_full_leaf", test_delete_full_leaf},
+      {"delete_invalid_node", test_delete_invalid_node},
+      {"delete_all", test_delete_all},
+  };
+  passed += run_tests("Deletion", deletion_tests,
+                      sizeof(deletion_tests) / sizeof(deletion_tests[0]));
 
-  printf("\nAll B-tree tests passed!\n");
-
+  printf("\nAll %zu tests passed.\n", passed);
   return 0;
 }

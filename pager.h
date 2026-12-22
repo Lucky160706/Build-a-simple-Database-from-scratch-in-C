@@ -19,7 +19,7 @@ typedef struct {
   off_t file_length;  // Total file size in bytes, including metadata
 
   uint32_t num_pages;  // Track the next available page number, including pages
-                       // not yet saved to disk. Or also the total number of
+                       // not yet saved to disk. Also the total number of
                        // logical pages, including unsaved pages.
 
   void* pages[TABLE_MAX_PAGES];  // Array of cached page pointers

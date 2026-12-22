@@ -105,6 +105,9 @@ int main(int argc, char** argv) {
       case EXECUTE_STORAGE_ERROR:
         fprintf(stderr, "Error: Failed to access database storage.\n");
         break;
+      case EXECUTE_DUPLICATE_KEY:
+        fprintf(stderr, "Error: Duplicate key.\n");
+        break;
     }
   }
 
