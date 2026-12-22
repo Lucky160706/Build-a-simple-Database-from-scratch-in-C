@@ -90,3 +90,20 @@ void initialize_leaf_node(void* node) {
   set_node_parent(node, INVALID_PAGE_NUM);
   set_leaf_node_num_cells(node, 0);
 }
+
+bool validate_root_leaf(const void* node) {
+  if (node == NULL) {
+    return false;
+  }
+
+  if (get_node_type(node) != NODE_LEAF) {
+    return false;
+  }
+
+  if (is_node_root(node) && get_node_parent(node) == INVALID_PAGE_NUM &&
+      leaf_node_num_cells(node) <= LEAF_NODE_MAX_CELLS) {
+    return true;
+  }
+
+  return false;
+}

@@ -93,4 +93,7 @@ void* leaf_node_value(void* node, uint32_t cell_num);
 // The page must already be allocated by the Pager.
 void initialize_leaf_node(void* node);
 
+// Validate the structure of a root leaf node.
+bool validate_root_leaf(const void* node);
+
 #endif  // BTREE_H
