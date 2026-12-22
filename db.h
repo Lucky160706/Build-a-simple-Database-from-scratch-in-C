@@ -1,10 +1,11 @@
 #ifndef DB_H
 #define DB_H
 
+#include "btree.h"
 #include "table.h"
 
-// Open a database and restore its persisted row count.
-// Return NULL on failure.
+// Open a database and initialize its root node if necessary.
+// Return NULL if opening or initialization fails.
 Table* db_open(const char* filename);
 
 // Persist database contents and release all owned resources.
