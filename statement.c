@@ -287,31 +287,41 @@ static ExecuteResult execute_insert(const Statement* statement, Table* table) {
     return EXECUTE_STORAGE_ERROR;
   }
 
-  void* node = get_valid_root_leaf(table);
-
-  if (node == NULL) {
-    return EXECUTE_STORAGE_ERROR;
-  }
-
   const Row* row = &statement->row_to_insert;
 
-  if (leaf_node_find_exact(node, row->id) != INVALID_CELL_NUM) {
-    return EXECUTE_DUPLICATE_KEY;
-  }
+  Cursor* cursor = table_find(table, row->id);
 
-  // Reject insertion if the leaf node is full.
-  if (leaf_node_num_cells(node) >= LEAF_NODE_MAX_CELLS) {
-    return EXECUTE_TABLE_FULL;
-  }
-
-  // Insert the row in sorted key order.
-  if (!leaf_node_insert(node, row)) {
+  if (cursor == NULL) {
     return EXECUTE_STORAGE_ERROR;
   }
 
-  ++table->num_rows;
+  void* node = get_page(table->pager, cursor->page_num);
 
-  return EXECUTE_SUCCESS;
+  if (node == NULL) {
+    free_cursor(cursor);
+    return EXECUTE_STORAGE_ERROR;
+  }
+
+  LeafInsertResult result = leaf_node_insert_at(node, cursor->cell_num, row);
+
+  free_cursor(cursor);
+
+  switch (result) {
+    case LEAF_INSERT_SUCCESS:
+      ++table->num_rows;
+      return EXECUTE_SUCCESS;
+
+    case LEAF_INSERT_DUPLICATE_KEY:
+      return EXECUTE_DUPLICATE_KEY;
+
+    case LEAF_INSERT_FULL:
+      return EXECUTE_TABLE_FULL;
+
+    case LEAF_INSERT_INVALID:
+      return EXECUTE_STORAGE_ERROR;
+  }
+
+  return EXECUTE_STORAGE_ERROR;
 }
 
 // Traverse the B+ tree and print all stored records.

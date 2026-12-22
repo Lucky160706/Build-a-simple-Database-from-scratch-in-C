@@ -51,6 +51,13 @@
 
 typedef enum { NODE_INTERNAL, NODE_LEAF } NodeType;
 
+typedef enum {
+  LEAF_INSERT_SUCCESS,
+  LEAF_INSERT_DUPLICATE_KEY,
+  LEAF_INSERT_FULL,
+  LEAF_INSERT_INVALID
+} LeafInsertResult;
+
 // Return the type of the given node.
 NodeType get_node_type(const void* node);
 
@@ -107,17 +114,17 @@ uint32_t leaf_node_find(const void* node, uint32_t key);
 // Return INVALID_CELL_NUM if the node is invalid or the key is absent.
 uint32_t leaf_node_find_exact(const void* node, uint32_t key);
 
-// Insert a record into a leaf node while maintaining sorted key order.
-// Return true on success, or false on failure.
-bool leaf_node_insert(void* node, const Row* row);
+// Insert a record while maintaining sorted key order.
+// Return the insertion result.
+LeafInsertResult leaf_node_insert(void* node, const Row* row);
 
 // Delete the cell containing key.
 // Return true on success or false if the key does not exist.
 bool leaf_node_delete(void* node, uint32_t key);
 
 // Insert a row at a known leaf cell position.
-// Return false if the insertion violates capacity,
-// position, or sorted key constraints.
-bool leaf_node_insert_at(void* node, uint32_t cell_num, const Row* row);
+// Return the insertion result.
+LeafInsertResult leaf_node_insert_at(void* node, uint32_t cell_num,
+                                     const Row* row);
 
 #endif  // BTREE_H

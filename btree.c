@@ -12,11 +12,13 @@ static void leaf_node_shift_right(void* node, uint32_t cell_num);
 static void leaf_node_shift_left(void* node, uint32_t cell_num);
 
 // Validate the node and row before insertion.
-static bool can_insert_into_leaf(const void* node, const Row* row);
+static LeafInsertResult validate_leaf_insert_input(const void* node,
+                                                   const Row* row);
 
 // Validate insertion position and key ordering.
-static bool is_valid_insert_position(const void* node, uint32_t cell_num,
-                                     uint32_t key);
+static LeafInsertResult is_valid_insert_position(const void* node,
+                                                 uint32_t cell_num,
+                                                 uint32_t key);
 
 // Perform insertion without repeated validation.
 static void leaf_node_insert_unchecked(void* node, uint32_t cell_num,
@@ -169,20 +171,24 @@ uint32_t leaf_node_find_exact(const void* node, uint32_t key) {
   return cell_num;
 }
 
-bool leaf_node_insert(void* node, const Row* row) {
-  if (!can_insert_into_leaf(node, row)) {
-    return false;
+LeafInsertResult leaf_node_insert(void* node, const Row* row) {
+  LeafInsertResult result = validate_leaf_insert_input(node, row);
+
+  if (result != LEAF_INSERT_SUCCESS) {
+    return result;
   }
 
   uint32_t cell_num = leaf_node_find(node, row->id);
 
-  if (!is_valid_insert_position(node, cell_num, row->id)) {
-    return false;
+  result = is_valid_insert_position(node, cell_num, row->id);
+
+  if (result != LEAF_INSERT_SUCCESS) {
+    return result;
   }
 
   leaf_node_insert_unchecked(node, cell_num, row);
 
-  return true;
+  return LEAF_INSERT_SUCCESS;
 }
 
 bool leaf_node_delete(void* node, uint32_t key) {
@@ -216,18 +222,23 @@ bool leaf_node_delete(void* node, uint32_t key) {
   return true;
 }
 
-bool leaf_node_insert_at(void* node, uint32_t cell_num, const Row* row) {
-  if (!can_insert_into_leaf(node, row)) {
-    return false;
+LeafInsertResult leaf_node_insert_at(void* node, uint32_t cell_num,
+                                     const Row* row) {
+  LeafInsertResult result = validate_leaf_insert_input(node, row);
+
+  if (result != LEAF_INSERT_SUCCESS) {
+    return result;
   }
 
-  if (!is_valid_insert_position(node, cell_num, row->id)) {
-    return false;
+  result = is_valid_insert_position(node, cell_num, row->id);
+
+  if (result != LEAF_INSERT_SUCCESS) {
+    return result;
   }
 
   leaf_node_insert_unchecked(node, cell_num, row);
 
-  return true;
+  return LEAF_INSERT_SUCCESS;
 }
 
 static void leaf_node_shift_right(void* node, uint32_t cell_num) {
@@ -261,35 +272,64 @@ static void leaf_node_shift_left(void* node, uint32_t cell_num) {
   memmove(dest, src, LEAF_NODE_CELL_SIZE * (num_cells - cell_num - 1));
 }
 
-static bool can_insert_into_leaf(const void* node, const Row* row) {
+static LeafInsertResult validate_leaf_insert_input(const void* node,
+                                                   const Row* row) {
   if (node == NULL || row == NULL) {
-    return false;
+    return LEAF_INSERT_INVALID;
   }
 
   if (get_node_type(node) != NODE_LEAF) {
-    return false;
+    return LEAF_INSERT_INVALID;
   }
 
-  return leaf_node_num_cells(node) < LEAF_NODE_MAX_CELLS;
+  if (leaf_node_num_cells(node) > LEAF_NODE_MAX_CELLS) {
+    return LEAF_INSERT_INVALID;
+  }
+
+  return LEAF_INSERT_SUCCESS;
 }
 
-static bool is_valid_insert_position(const void* node, uint32_t cell_num,
-                                     uint32_t key) {
+static LeafInsertResult is_valid_insert_position(const void* node,
+                                                 uint32_t cell_num,
+                                                 uint32_t key) {
   uint32_t num_cells = leaf_node_num_cells(node);
 
   if (cell_num > num_cells) {
-    return false;
+    return LEAF_INSERT_INVALID;
   }
 
-  if (cell_num > 0 && leaf_node_key(node, cell_num - 1) >= key) {
-    return false;
+  // Validate the previous key.
+  if (cell_num > 0) {
+    uint32_t prev_key = leaf_node_key(node, cell_num - 1);
+
+    if (prev_key == key) {
+      return LEAF_INSERT_DUPLICATE_KEY;
+    }
+
+    if (prev_key > key) {
+      return LEAF_INSERT_INVALID;
+    }
   }
 
-  if (cell_num < num_cells && leaf_node_key(node, cell_num) <= key) {
-    return false;
+  // Validate the next key.
+  if (cell_num < num_cells) {
+    uint32_t next_key = leaf_node_key(node, cell_num);
+
+    if (next_key == key) {
+      return LEAF_INSERT_DUPLICATE_KEY;
+    }
+
+    if (next_key < key) {
+      return LEAF_INSERT_INVALID;
+    }
   }
 
-  return true;
+  // Check capacity after validating the key.
+  if (num_cells == LEAF_NODE_MAX_CELLS) {
+    return LEAF_INSERT_FULL;
+  }
+
+  return LEAF_INSERT_SUCCESS;
 }
 
 static void leaf_node_insert_unchecked(void* node, uint32_t cell_num,

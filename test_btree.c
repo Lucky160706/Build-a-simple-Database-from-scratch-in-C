@@ -61,7 +61,7 @@ static void populate_search_node(void* node) {
                 {700, "David", "david@gmail.com"}};
 
   for (size_t i = 0; i < sizeof(rows) / sizeof(rows[0]); i++) {
-    assert(leaf_node_insert(node, &rows[i]));
+    assert(leaf_node_insert(node, &rows[i]) == LEAF_INSERT_SUCCESS);
   }
 }
 
@@ -70,7 +70,7 @@ static void populate_delete_node(void* node, uint32_t num_cells) {
   initialize_leaf_node(node);
   for (uint32_t i = 0; i < num_cells; i++) {
     Row row = make_test_row((i + 1) * 100);
-    assert(leaf_node_insert(node, &row));
+    assert(leaf_node_insert(node, &row) == LEAF_INSERT_SUCCESS);
   }
 }
 
@@ -96,7 +96,7 @@ static void test_empty_leaf_insert(void) {
   Row row = {100, "Adam", "adam@gmail.com"};
 
   assert(leaf_node_num_cells(node) == 0);
-  assert(leaf_node_insert(node, &row));
+  assert(leaf_node_insert(node, &row) == LEAF_INSERT_SUCCESS);
   assert(leaf_node_num_cells(node) == 1);
 
   assert_cell(node, 0, &row);
@@ -114,7 +114,7 @@ static void test_sorted_insert(void) {
                 {400, "David", "david@gmail.com"}};
 
   for (uint32_t i = 0; i < 5; i++) {
-    assert(leaf_node_insert(node, &rows[i]));
+    assert(leaf_node_insert(node, &rows[i]) == LEAF_INSERT_SUCCESS);
     assert(leaf_node_num_cells(node) == i + 1);
 
     // Verify sorted order after every insertion.
@@ -139,12 +139,12 @@ static void test_duplicate_key(void) {
   Row original = {100, "Adam", "adam@gmail.com"};
   Row duplicate = {100, "Bob", "bob@gmail.com"};
 
-  assert(leaf_node_insert(node, &original));
+  assert(leaf_node_insert(node, &original) == LEAF_INSERT_SUCCESS);
 
   unsigned char snapshot[PAGE_SIZE];
   memcpy(snapshot, node, PAGE_SIZE);
 
-  assert(!leaf_node_insert(node, &duplicate));
+  assert(leaf_node_insert(node, &duplicate) == LEAF_INSERT_DUPLICATE_KEY);
   assert(leaf_node_num_cells(node) == 1);
 
   // Verify that no bytes were modified.
@@ -162,7 +162,7 @@ static void test_full_leaf(void) {
   for (uint32_t i = LEAF_NODE_MAX_CELLS; i > 0; i--) {
     Row row = {i, "User", "user@gmail.com"};
 
-    assert(leaf_node_insert(node, &row));
+    assert(leaf_node_insert(node, &row) == LEAF_INSERT_SUCCESS);
   }
 
   assert(leaf_node_num_cells(node) == LEAF_NODE_MAX_CELLS);
@@ -179,9 +179,58 @@ static void test_full_leaf(void) {
 
   Row extra = {999, "Extra", "extra@gmail.com"};
 
-  assert(!leaf_node_insert(node, &extra));
+  // A duplicate key takes priority even when the leaf is full.
+  Row duplicate = {1, "Other", "other@gmail.com"};
+  assert(leaf_node_insert(node, &duplicate) == LEAF_INSERT_DUPLICATE_KEY);
+  assert(memcmp(snapshot, node, PAGE_SIZE) == 0);
+
+  assert(leaf_node_insert(node, &extra) == LEAF_INSERT_FULL);
   assert(leaf_node_num_cells(node) == LEAF_NODE_MAX_CELLS);
   assert(memcmp(snapshot, node, PAGE_SIZE) == 0);
+}
+
+// Verify that a deleted key left in an unused slot cannot block an append.
+static void test_append_after_delete(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+  initialize_leaf_node(node);
+  Row first = make_test_row(100);
+  Row last = make_test_row(200);
+  Row replacement = make_test_row(300);
+
+  assert(leaf_node_insert(node, &first) == LEAF_INSERT_SUCCESS);
+  assert(leaf_node_insert(node, &last) == LEAF_INSERT_SUCCESS);
+  assert(leaf_node_delete(node, last.id));
+  assert(leaf_node_insert(node, &replacement) == LEAF_INSERT_SUCCESS);
+  assert(leaf_node_num_cells(node) == 2);
+  assert_cell(node, 0, &first);
+  assert_cell(node, 1, &replacement);
+}
+
+// Check both neighbors and reject invalid positions without changing the page.
+static void test_insert_at_position(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+  initialize_leaf_node(node);
+  Row first = make_test_row(100);
+  Row middle = make_test_row(200);
+  Row last = make_test_row(300);
+
+  assert(leaf_node_insert_at(node, 0, &first) == LEAF_INSERT_SUCCESS);
+  assert(leaf_node_insert_at(node, 1, &last) == LEAF_INSERT_SUCCESS);
+
+  unsigned char snapshot[PAGE_SIZE];
+  memcpy(snapshot, node, PAGE_SIZE);
+  assert(leaf_node_insert_at(node, 3, &middle) == LEAF_INSERT_INVALID);
+  assert(leaf_node_insert_at(node, 0, &middle) == LEAF_INSERT_INVALID);
+  assert(leaf_node_insert_at(node, 2, &middle) == LEAF_INSERT_INVALID);
+  assert(leaf_node_insert_at(node, 1, &first) == LEAF_INSERT_DUPLICATE_KEY);
+  assert(leaf_node_insert_at(node, 1, &last) == LEAF_INSERT_DUPLICATE_KEY);
+  assert(memcmp(snapshot, node, PAGE_SIZE) == 0);
+
+  assert(leaf_node_insert_at(node, 1, &middle) == LEAF_INSERT_SUCCESS);
+  assert(leaf_node_num_cells(node) == 3);
+  assert_cell(node, 0, &first);
+  assert_cell(node, 1, &middle);
+  assert_cell(node, 2, &last);
 }
 
 // Verify insertion of minimum and maximum uint32_t keys.
@@ -192,8 +241,8 @@ static void test_boundary_keys(void) {
   Row maximum = {UINT32_MAX, "Max", "max@gmail.com"};
   Row minimum = {0, "Min", "min@gmail.com"};
 
-  assert(leaf_node_insert(node, &maximum));
-  assert(leaf_node_insert(node, &minimum));
+  assert(leaf_node_insert(node, &maximum) == LEAF_INSERT_SUCCESS);
+  assert(leaf_node_insert(node, &minimum) == LEAF_INSERT_SUCCESS);
 
   assert(leaf_node_num_cells(node) == 2);
 
@@ -212,9 +261,9 @@ static void test_invalid_insert(void) {
   memcpy(snapshot, node, PAGE_SIZE);
 
   // NULL pointer validation.
-  assert(!leaf_node_insert(NULL, &row));
-  assert(!leaf_node_insert(node, NULL));
-  assert(!leaf_node_insert(NULL, NULL));
+  assert(leaf_node_insert(NULL, &row) == LEAF_INSERT_INVALID);
+  assert(leaf_node_insert(node, NULL) == LEAF_INSERT_INVALID);
+  assert(leaf_node_insert(NULL, NULL) == LEAF_INSERT_INVALID);
 
   assert(memcmp(snapshot, node, PAGE_SIZE) == 0);
 
@@ -223,7 +272,7 @@ static void test_invalid_insert(void) {
 
   memcpy(snapshot, node, PAGE_SIZE);
 
-  assert(!leaf_node_insert(node, &row));
+  assert(leaf_node_insert(node, &row) == LEAF_INSERT_INVALID);
   assert(memcmp(snapshot, node, PAGE_SIZE) == 0);
 }
 
@@ -239,7 +288,7 @@ static void test_invalid_cell_count(void) {
   unsigned char snapshot[PAGE_SIZE];
   memcpy(snapshot, node, PAGE_SIZE);
 
-  assert(!leaf_node_insert(node, &row));
+  assert(leaf_node_insert(node, &row) == LEAF_INSERT_INVALID);
   assert(memcmp(snapshot, node, PAGE_SIZE) == 0);
 }
 
@@ -297,7 +346,7 @@ static void test_full_leaf_search(void) {
   for (uint32_t i = 1; i <= LEAF_NODE_MAX_CELLS; i++) {
     Row row = {i * 2, "User", "user@gmail.com"};
 
-    assert(leaf_node_insert(node, &row));
+    assert(leaf_node_insert(node, &row) == LEAF_INSERT_SUCCESS);
   }
 
   assert(leaf_node_num_cells(node) == LEAF_NODE_MAX_CELLS);
@@ -329,8 +378,8 @@ static void test_search_boundary_keys(void) {
   Row minimum = {0, "Min", "min@gmail.com"};
   Row maximum = {UINT32_MAX, "Max", "max@gmail.com"};
 
-  assert(leaf_node_insert(node, &maximum));
-  assert(leaf_node_insert(node, &minimum));
+  assert(leaf_node_insert(node, &maximum) == LEAF_INSERT_SUCCESS);
+  assert(leaf_node_insert(node, &minimum) == LEAF_INSERT_SUCCESS);
 
   assert(leaf_node_find(node, 0) == 0);
   assert(leaf_node_find_exact(node, 0) == 0);
@@ -497,7 +546,8 @@ static void test_delete_all(void) {
 }
 
 // Run a test group and return the number of tests completed.
-static size_t run_tests(const char* group, const TestCase* tests, size_t count) {
+static size_t run_tests(const char* group, const TestCase* tests,
+                        size_t count) {
   printf("\n%s tests\n", group);
   for (size_t i = 0; i < count; i++) {
     printf("[ RUN  ] %s\n", tests[i].name);
@@ -517,6 +567,8 @@ int main(void) {
       {"sorted_insert", test_sorted_insert},
       {"duplicate_key", test_duplicate_key},
       {"full_leaf", test_full_leaf},
+      {"append_after_delete", test_append_after_delete},
+      {"insert_at_position", test_insert_at_position},
       {"boundary_keys", test_boundary_keys},
       {"invalid_insert", test_invalid_insert},
       {"invalid_cell_count", test_invalid_cell_count},
