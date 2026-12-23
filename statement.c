@@ -388,8 +388,6 @@ static ExecuteResult execute_delete(const Statement* statement, Table* table) {
 }
 
 static ExecuteResult execute_update(const Statement* statement, Table* table) {
-  // Obtain the target row ID
-
   if (statement == NULL) {
     return EXECUTE_STORAGE_ERROR;
   }
@@ -429,33 +427,33 @@ static ExecuteResult execute_batch_set(const Statement* statement,
     return EXECUTE_STORAGE_ERROR;
   }
 
-  uint32_t update_indices[MAX_BATCH_SIZE];
-
-  void* root_node = get_valid_root_leaf(table);
-
-  if (root_node == NULL) {
-    return EXECUTE_STORAGE_ERROR;
-  }
+  void* destinations[MAX_BATCH_SIZE];
 
   // Validate all target IDs before modifying any rows.
   for (uint32_t update_idx = 0; update_idx < batch->num_updates; update_idx++) {
     uint32_t key = batch->rows[update_idx].id;
 
-    uint32_t cell_num = leaf_node_find_exact(root_node, key);
+    Cursor* cursor = table_find_exact(table, key);
 
-    // Reject the entire batch if any target key is missing.
-    if (cell_num == INVALID_CELL_NUM) {
+    if (cursor == NULL) {
       return EXECUTE_ROW_NOT_FOUND;
     }
 
-    update_indices[update_idx] = cell_num;
+    void* dest = cursor_value(cursor);
+
+    if (dest == NULL) {
+      free_cursor(cursor);
+      return EXECUTE_STORAGE_ERROR;
+    }
+
+    destinations[update_idx] = dest;
+
+    free_cursor(cursor);
   }
 
   // Commit all validated updates.
   for (uint32_t update_idx = 0; update_idx < batch->num_updates; update_idx++) {
-    void* dest = leaf_node_value(root_node, update_indices[update_idx]);
-
-    serialize_row(&batch->rows[update_idx], dest);
+    serialize_row(&batch->rows[update_idx], destinations[update_idx]);
   }
 
   return EXECUTE_SUCCESS;
