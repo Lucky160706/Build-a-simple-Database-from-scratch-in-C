@@ -6,6 +6,7 @@
 
 #include "pager.h"
 #include "row.h"
+#include "table.h"
 
 // Node type field.
 #define NODE_TYPE_SIZE sizeof(uint8_t)
@@ -52,6 +53,10 @@
 #define LEAF_NODE_SPACE_FOR_CELLS (PAGE_SIZE - LEAF_NODE_HEADER_SIZE)
 
 #define LEAF_NODE_MAX_CELLS (LEAF_NODE_SPACE_FOR_CELLS / LEAF_NODE_CELL_SIZE)
+
+#define LEAF_NODE_RIGHT_SPLIT_COUNT ((LEAF_NODE_MAX_CELLS + 1) / 2)
+#define LEAF_NODE_LEFT_SPLIT_COUNT \
+  (LEAF_NODE_MAX_CELLS + 1 - LEAF_NODE_RIGHT_SPLIT_COUNT)
 
 typedef enum { NODE_INTERNAL, NODE_LEAF } NodeType;
 
@@ -141,5 +146,10 @@ uint32_t leaf_node_next_leaf(const void* node);
 
 // Set the logical page number of the next leaf node.
 void set_leaf_node_next_leaf(void* node, uint32_t next_leaf);
+
+// Split a full leaf node and insert a new row.
+// Return false if the operation fails.
+bool leaf_node_split_and_insert(Table* table, uint32_t old_page_num,
+                                uint32_t cell_num, const Row* row);
 
 #endif  // BTREE_H

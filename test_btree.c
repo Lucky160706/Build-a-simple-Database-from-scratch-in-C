@@ -1,4 +1,4 @@
-// Unit tests for B+ tree leaf insertion, search, and deletion.
+// Unit tests for B+ tree leaf operations, sibling links, and splitting.
 // Build without NDEBUG so assertions and test operations remain enabled.
 #include <assert.h>
 #include <inttypes.h>
@@ -7,7 +7,9 @@
 #include <string.h>
 
 #include "btree.h"
+#include "pager.h"
 #include "row.h"
+#include "table.h"
 
 #ifdef NDEBUG
 #error "Build test_btree.c without NDEBUG"
@@ -545,19 +547,6 @@ static void test_delete_all(void) {
   assert(leaf_node_num_cells(node) == 0);
 }
 
-// Run a test group and return the number of tests completed.
-static size_t run_tests(const char* group, const TestCase* tests,
-                        size_t count) {
-  printf("\n%s tests\n", group);
-  for (size_t i = 0; i < count; i++) {
-    printf("[ RUN  ] %s\n", tests[i].name);
-    fflush(stdout);
-    tests[i].run();
-    printf("[ PASS ] %s\n", tests[i].name);
-  }
-  return count;
-}
-
 // -----------------------------------------------------------------------------
 // Next-leaf tests
 // -----------------------------------------------------------------------------
@@ -569,8 +558,6 @@ static void test_leaf_next_leaf_initialization(void) {
   initialize_leaf_node(node);
 
   assert(leaf_node_next_leaf(node) == INVALID_PAGE_NUM);
-
-  printf("PASS: test_leaf_next_leaf_initialization\n");
 }
 
 // Verify reading, writing, and overwriting the sibling pointer.
@@ -590,8 +577,6 @@ static void test_leaf_next_leaf_accessors(void) {
 
   set_leaf_node_next_leaf(node, INVALID_PAGE_NUM);
   assert(leaf_node_next_leaf(node) == INVALID_PAGE_NUM);
-
-  printf("PASS: test_leaf_next_leaf_accessors\n");
 }
 
 // Verify that modifying the sibling pointer preserves other header fields.
@@ -614,8 +599,300 @@ static void test_leaf_next_leaf_header_integrity(void) {
   assert(get_node_parent(node) == 2);
   assert(leaf_node_num_cells(node) == 3);
   assert(leaf_node_next_leaf(node) == 5);
+}
 
-  printf("PASS: test_leaf_next_leaf_header_integrity\n");
+// -----------------------------------------------------------------------------
+// Leaf splitting tests
+// -----------------------------------------------------------------------------
+
+// Create an in-memory table containing a full root leaf.
+// The caller must release the table with free_table().
+static Table* create_full_leaf_table(void) {
+  Pager* pager = new_pager();
+  assert(pager != NULL);
+
+  Table* table = new_table(pager);
+  assert(table != NULL);
+
+  void* node = get_page(pager, 0);
+  assert(node != NULL);
+
+  initialize_leaf_node(node);
+  set_node_root(node, true);
+  table->root_page_num = 0;
+
+  // Use spaced keys so new records can be inserted between them.
+  for (uint32_t i = 0; i < LEAF_NODE_MAX_CELLS; i++) {
+    Row row = make_test_row((i + 1) * 10);
+    assert(leaf_node_insert(node, &row) == LEAF_INSERT_SUCCESS);
+  }
+
+  table->num_rows = LEAF_NODE_MAX_CELLS;
+  assert(pager->num_pages == 1);
+
+  return table;
+}
+
+// Verify a leaf's cell count, keys, and serialized records.
+static void assert_leaf_records(void* node, const uint32_t* expected_keys,
+                                uint32_t count) {
+  assert(node != NULL);
+  assert(get_node_type(node) == NODE_LEAF);
+  assert(leaf_node_num_cells(node) == count);
+
+  for (uint32_t i = 0; i < count; i++) {
+    Row expected = make_test_row(expected_keys[i]);
+    assert_cell(node, i, &expected);
+  }
+}
+
+// Verify the cell counts, parent pointers, and sibling links after a split.
+static void assert_split_headers(Table* table, uint32_t old_page_num,
+                                 uint32_t new_page_num,
+                                 uint32_t original_next_leaf,
+                                 uint32_t original_parent,
+                                 bool original_is_root) {
+  Pager* pager = table->pager;
+
+  // Both pages must already exist before they are retrieved.
+  assert(old_page_num < pager->num_pages);
+  assert(new_page_num < pager->num_pages);
+
+  void* old_node = get_page(pager, old_page_num);
+  void* new_node = get_page(pager, new_page_num);
+
+  assert(old_node != NULL);
+  assert(new_node != NULL);
+  assert(old_node != new_node);
+
+  assert(get_node_type(old_node) == NODE_LEAF);
+  assert(get_node_type(new_node) == NODE_LEAF);
+
+  assert(leaf_node_num_cells(old_node) == LEAF_NODE_LEFT_SPLIT_COUNT);
+  assert(leaf_node_num_cells(new_node) == LEAF_NODE_RIGHT_SPLIT_COUNT);
+
+  assert(leaf_node_next_leaf(old_node) == new_page_num);
+  assert(leaf_node_next_leaf(new_node) == original_next_leaf);
+
+  assert(get_node_parent(old_node) == original_parent);
+  assert(get_node_parent(new_node) == original_parent);
+
+  assert(is_node_root(old_node) == original_is_root);
+  assert(!is_node_root(new_node));
+}
+
+// Verify splitting when inserting the smallest key.
+static void test_leaf_split_first(void) {
+  Table* table = create_full_leaf_table();
+  Row row = make_test_row(5);
+
+  assert(leaf_node_split_and_insert(table, 0, 0, &row));
+  assert(table->pager->num_pages == 2);
+  assert_split_headers(table, 0, 1, INVALID_PAGE_NUM, INVALID_PAGE_NUM, true);
+
+  const uint32_t left_keys[] = {5, 10, 20, 30, 40, 50, 60};
+  const uint32_t right_keys[] = {70, 80, 90, 100, 110, 120, 130};
+
+  assert_leaf_records(get_page(table->pager, 0), left_keys,
+                      sizeof(left_keys) / sizeof(left_keys[0]));
+  assert_leaf_records(get_page(table->pager, 1), right_keys,
+                      sizeof(right_keys) / sizeof(right_keys[0]));
+
+  // The statement layer owns the table row count.
+  assert(table->num_rows == LEAF_NODE_MAX_CELLS);
+  free_table(table);
+}
+
+// Verify splitting when inserting at the boundary between the two leaves.
+static void test_leaf_split_middle(void) {
+  Table* table = create_full_leaf_table();
+  Row row = make_test_row(75);
+
+  assert(leaf_node_split_and_insert(table, 0, 7, &row));
+  assert(table->pager->num_pages == 2);
+  assert_split_headers(table, 0, 1, INVALID_PAGE_NUM, INVALID_PAGE_NUM, true);
+
+  const uint32_t left_keys[] = {10, 20, 30, 40, 50, 60, 70};
+  const uint32_t right_keys[] = {75, 80, 90, 100, 110, 120, 130};
+
+  assert_leaf_records(get_page(table->pager, 0), left_keys,
+                      sizeof(left_keys) / sizeof(left_keys[0]));
+  assert_leaf_records(get_page(table->pager, 1), right_keys,
+                      sizeof(right_keys) / sizeof(right_keys[0]));
+
+  assert(table->num_rows == LEAF_NODE_MAX_CELLS);
+  free_table(table);
+}
+
+// Verify splitting when inserting the largest key.
+static void test_leaf_split_last(void) {
+  Table* table = create_full_leaf_table();
+  Row row = make_test_row(140);
+
+  assert(leaf_node_split_and_insert(table, 0, LEAF_NODE_MAX_CELLS, &row));
+  assert(table->pager->num_pages == 2);
+  assert_split_headers(table, 0, 1, INVALID_PAGE_NUM, INVALID_PAGE_NUM, true);
+
+  const uint32_t left_keys[] = {10, 20, 30, 40, 50, 60, 70};
+  const uint32_t right_keys[] = {80, 90, 100, 110, 120, 130, 140};
+
+  assert_leaf_records(get_page(table->pager, 0), left_keys,
+                      sizeof(left_keys) / sizeof(left_keys[0]));
+  assert_leaf_records(get_page(table->pager, 1), right_keys,
+                      sizeof(right_keys) / sizeof(right_keys[0]));
+
+  assert(table->num_rows == LEAF_NODE_MAX_CELLS);
+  free_table(table);
+}
+
+// Verify that a split preserves the old leaf's original next sibling.
+static void test_leaf_split_sibling(void) {
+  Table* table = create_full_leaf_table();
+  Pager* pager = table->pager;
+  void* old_node = get_page(pager, 0);
+
+  void* sibling = get_page(pager, 1);
+  assert(sibling != NULL);
+  initialize_leaf_node(sibling);
+
+  Row sibling_row = make_test_row(200);
+  assert(leaf_node_insert(sibling, &sibling_row) == LEAF_INSERT_SUCCESS);
+
+  set_leaf_node_next_leaf(old_node, 1);
+  table->num_rows++;
+
+  unsigned char sibling_before[PAGE_SIZE];
+  memcpy(sibling_before, sibling, PAGE_SIZE);
+
+  Row row = make_test_row(75);
+
+  assert(leaf_node_split_and_insert(table, 0, 7, &row));
+  assert(pager->num_pages == 3);
+  assert_split_headers(table, 0, 2, 1, INVALID_PAGE_NUM, true);
+
+  // The chain must be 0 -> 2 -> 1. Page 1 must remain unchanged.
+  assert(memcmp(sibling_before, sibling, PAGE_SIZE) == 0);
+  assert_cell(sibling, 0, &sibling_row);
+  assert(table->num_rows == LEAF_NODE_MAX_CELLS + 1);
+
+  free_table(table);
+}
+
+// Verify that the right leaf inherits the existing leaf's parent.
+static void test_leaf_split_parent(void) {
+  Table* table = create_full_leaf_table();
+  Pager* pager = table->pager;
+  void* old_node = get_page(pager, 0);
+
+  // Use a placeholder internal root. Child references are tested later.
+  void* parent = get_page(pager, 1);
+  assert(parent != NULL);
+  set_node_type(parent, NODE_INTERNAL);
+  set_node_root(parent, true);
+  set_node_parent(parent, INVALID_PAGE_NUM);
+
+  table->root_page_num = 1;
+  set_node_root(old_node, false);
+  set_node_parent(old_node, 1);
+
+  unsigned char parent_before[PAGE_SIZE];
+  memcpy(parent_before, parent, PAGE_SIZE);
+
+  Row row = make_test_row(75);
+
+  assert(leaf_node_split_and_insert(table, 0, 7, &row));
+  assert(pager->num_pages == 3);
+  assert_split_headers(table, 0, 2, INVALID_PAGE_NUM, 1, false);
+
+  // Parent child references are not modified at this stage.
+  assert(memcmp(parent_before, parent, PAGE_SIZE) == 0);
+  assert(table->root_page_num == 1);
+  assert(table->num_rows == LEAF_NODE_MAX_CELLS);
+
+  free_table(table);
+}
+
+// Verify invalid requests fail before allocating or changing leaf pages.
+static void test_leaf_split_invalid(void) {
+  Table* table = create_full_leaf_table();
+  Pager* pager = table->pager;
+  void* old_node = get_page(pager, 0);
+  Row row = make_test_row(75);
+
+  unsigned char before[PAGE_SIZE];
+  memcpy(before, old_node, PAGE_SIZE);
+  uint32_t original_num_pages = pager->num_pages;
+
+  // Invalid table and input row.
+  assert(!leaf_node_split_and_insert(NULL, 0, 7, &row));
+  Table invalid_table = {0};
+  assert(!leaf_node_split_and_insert(&invalid_table, 0, 7, &row));
+  assert(!leaf_node_split_and_insert(table, 0, 7, NULL));
+
+  // Nonexistent page and out-of-range cell index.
+  assert(!leaf_node_split_and_insert(table, original_num_pages, 7, &row));
+  assert(!leaf_node_split_and_insert(
+      table, 0, LEAF_NODE_MAX_CELLS + 1, &row));
+
+  assert(pager->num_pages == original_num_pages);
+  assert(memcmp(before, old_node, PAGE_SIZE) == 0);
+
+  // Reject an internal node and preserve its existing bytes.
+  set_node_type(old_node, NODE_INTERNAL);
+  memcpy(before, old_node, PAGE_SIZE);
+
+  assert(!leaf_node_split_and_insert(table, 0, 7, &row));
+  assert(pager->num_pages == original_num_pages);
+  assert(memcmp(before, old_node, PAGE_SIZE) == 0);
+
+  // Reject a leaf that is not full.
+  set_node_type(old_node, NODE_LEAF);
+  set_leaf_node_num_cells(old_node, LEAF_NODE_MAX_CELLS - 1);
+  memcpy(before, old_node, PAGE_SIZE);
+
+  assert(!leaf_node_split_and_insert(table, 0, 7, &row));
+  assert(pager->num_pages == original_num_pages);
+  assert(memcmp(before, old_node, PAGE_SIZE) == 0);
+
+  assert(table->num_rows == LEAF_NODE_MAX_CELLS);
+  free_table(table);
+}
+
+// Verify that splitting fails without modifying the leaf when the pager is full.
+static void test_leaf_split_full_pager(void) {
+  Table* table = create_full_leaf_table();
+  Pager* pager = table->pager;
+  void* old_node = get_page(pager, 0);
+
+  // Fill the remaining slots in the pager's page cache.
+  for (uint32_t i = 1; i < TABLE_MAX_PAGES; i++) {
+    assert(get_page(pager, i) != NULL);
+  }
+  assert(pager->num_pages == TABLE_MAX_PAGES);
+
+  unsigned char before[PAGE_SIZE];
+  memcpy(before, old_node, PAGE_SIZE);
+  Row row = make_test_row(75);
+
+  assert(!leaf_node_split_and_insert(table, 0, 7, &row));
+  assert(pager->num_pages == TABLE_MAX_PAGES);
+  assert(memcmp(before, old_node, PAGE_SIZE) == 0);
+  assert(table->num_rows == LEAF_NODE_MAX_CELLS);
+
+  free_table(table);
+}
+
+// Run a test group and return the number of tests completed.
+static size_t run_tests(const char* group, const TestCase* tests,
+                        size_t count) {
+  printf("\n%s tests\n", group);
+  for (size_t i = 0; i < count; i++) {
+    printf("[ RUN  ] %s\n", tests[i].name);
+    fflush(stdout);
+    tests[i].run();
+    printf("[ PASS ] %s\n", tests[i].name);
+  }
+  return count;
 }
 
 // Run all leaf tests. Return zero if every assertion succeeds.
@@ -667,6 +944,18 @@ int main(void) {
   };
   passed += run_tests("Leaf Sibling", sibling_tests,
                       sizeof(sibling_tests) / sizeof(sibling_tests[0]));
+
+  const TestCase split_tests[] = {
+      {"leaf_split_first", test_leaf_split_first},
+      {"leaf_split_middle", test_leaf_split_middle},
+      {"leaf_split_last", test_leaf_split_last},
+      {"leaf_split_sibling", test_leaf_split_sibling},
+      {"leaf_split_parent", test_leaf_split_parent},
+      {"leaf_split_invalid", test_leaf_split_invalid},
+      {"leaf_split_full_pager", test_leaf_split_full_pager},
+  };
+  passed += run_tests("Leaf Splitting", split_tests,
+                      sizeof(split_tests) / sizeof(split_tests[0]));
 
   printf("\nAll %zu tests passed.\n", passed);
   return 0;

@@ -24,6 +24,12 @@ static LeafInsertResult is_valid_insert_position(const void* node,
 static void leaf_node_insert_unchecked(void* node, uint32_t cell_num,
                                        const Row* row);
 
+// Distribute the records of a full leaf and a new row between
+// two leaf nodes while preserving sorted key order.
+// Assume old_node is full and new_node is initialized and empty.
+static void leaf_node_redistribute(void* old_node, void* new_node,
+                                   uint32_t cell_num, const Row* row);
+
 NodeType get_node_type(const void* node) {
   uint8_t type;
 
@@ -278,6 +284,75 @@ void set_leaf_node_next_leaf(void* node, uint32_t next_leaf) {
          LEAF_NODE_NEXT_LEAF_SIZE);
 }
 
+bool leaf_node_split_and_insert(Table* table, uint32_t old_page_num,
+                                uint32_t cell_num, const Row* row) {
+  // Validate the table and input row.
+  if (!is_valid_table(table) || row == NULL) {
+    return false;
+  }
+
+  Pager* pager = table->pager;
+
+  // Ensure the old page exists before retrieving it.
+  if (row == NULL) {
+    return false;
+  }
+
+  if (old_page_num >= pager->num_pages) {
+    return false;
+  }
+
+  void* old_node = get_page(pager, old_page_num);
+
+  if (old_node == NULL) {
+    return false;
+  }
+
+  // Ensure the existing node is a full leaf.
+  if (get_node_type(old_node) != NODE_LEAF) {
+    return false;
+  }
+
+  if (leaf_node_num_cells(old_node) != LEAF_NODE_MAX_CELLS) {
+    return false;
+  }
+
+  // Validate the insertion position.
+  if (cell_num > LEAF_NODE_MAX_CELLS) {
+    return false;
+  }
+
+  // Find an available page for the new leaf.
+  uint32_t new_page_num = get_unused_page_num(pager);
+
+  if (new_page_num == INVALID_PAGE_NUM) {
+    return false;
+  }
+
+  // Allocate and initialize the new leaf.
+  void* new_node = get_page(pager, new_page_num);
+
+  if (new_node == NULL) {
+    return false;
+  }
+
+  initialize_leaf_node(new_node);
+
+  // Both leaves inherit the same parent.
+  set_node_parent(new_node, get_node_parent(old_node));
+
+  // Insert the new leaf into the existing sibling chain.
+  uint32_t old_next_leaf = leaf_node_next_leaf(old_node);
+
+  set_leaf_node_next_leaf(new_node, old_next_leaf);
+  set_leaf_node_next_leaf(old_node, new_page_num);
+
+  // Redistribute existing records and insert the new row.
+  leaf_node_redistribute(old_node, new_node, cell_num, row);
+
+  return true;
+}
+
 static void leaf_node_shift_right(void* node, uint32_t cell_num) {
   uint32_t num_cells = leaf_node_num_cells(node);
 
@@ -381,4 +456,45 @@ static void leaf_node_insert_unchecked(void* node, uint32_t cell_num,
   serialize_row(row, dest);
 
   set_leaf_node_num_cells(node, num_cells + 1);
+}
+
+static void leaf_node_redistribute(void* old_node, void* new_node,
+                                   uint32_t cell_num, const Row* row) {
+  for (int32_t i = LEAF_NODE_MAX_CELLS; i >= 0; --i) {
+    uint32_t logical_idx = (uint32_t)i;
+    uint32_t destination_cell_num = logical_idx;
+
+    void* destination_node = old_node;
+
+    // Determine whether the record belongs to the left or right half.
+    if (logical_idx >= LEAF_NODE_LEFT_SPLIT_COUNT) {
+      destination_node = new_node;
+      destination_cell_num -= LEAF_NODE_LEFT_SPLIT_COUNT;
+    }
+
+    // Retrieve the destination cell address.
+    void* destination_cell =
+        leaf_node_cell(destination_node, destination_cell_num);
+
+    if (logical_idx == cell_num) {
+      // Write the new record's key and value.
+      memcpy(destination_cell, &row->id, LEAF_NODE_KEY_SIZE);
+      serialize_row(row,
+                    (unsigned char*)destination_cell + LEAF_NODE_VALUE_OFFSET);
+    } else {
+      uint32_t source_cell_num =
+          (logical_idx > cell_num) ? logical_idx - 1 : logical_idx;
+
+      const void* source_cell = leaf_node_cell_const(old_node, source_cell_num);
+
+      // Copy the entire cell unless it is already in place.
+      if (destination_cell != source_cell) {
+        memcpy(destination_cell, source_cell, LEAF_NODE_CELL_SIZE);
+      }
+    }
+  }
+
+  // Update the number of occupied cells in both leaves
+  set_leaf_node_num_cells(old_node, LEAF_NODE_LEFT_SPLIT_COUNT);
+  set_leaf_node_num_cells(new_node, LEAF_NODE_RIGHT_SPLIT_COUNT);
 }
