@@ -1,5 +1,6 @@
 #include "btree.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "row.h"
@@ -293,11 +294,6 @@ bool leaf_node_split_and_insert(Table* table, uint32_t old_page_num,
 
   Pager* pager = table->pager;
 
-  // Ensure the old page exists before retrieving it.
-  if (row == NULL) {
-    return false;
-  }
-
   if (old_page_num >= pager->num_pages) {
     return false;
   }
@@ -314,6 +310,17 @@ bool leaf_node_split_and_insert(Table* table, uint32_t old_page_num,
   }
 
   if (leaf_node_num_cells(old_node) != LEAF_NODE_MAX_CELLS) {
+    return false;
+  }
+
+  // Check whether the pager has enough capacity for the split.
+  bool splitting_root = is_node_root(old_node);
+
+  uint32_t required_pages = splitting_root ? 2 : 1;
+
+  uint32_t remaining_pages = TABLE_MAX_PAGES - pager->num_pages;
+
+  if (remaining_pages < required_pages) {
     return false;
   }
 
@@ -336,6 +343,33 @@ bool leaf_node_split_and_insert(Table* table, uint32_t old_page_num,
     return false;
   }
 
+  uint32_t left_child_page_num = INVALID_PAGE_NUM;
+
+  // Allocate an additional left leaf only when splitting the root.
+  if (splitting_root) {
+    left_child_page_num = get_unused_page_num(pager);
+
+    if (left_child_page_num == INVALID_PAGE_NUM) {
+      // Roll back the right-page allocation.
+      if (!pager_release_last_page(pager, new_page_num)) {
+        fprintf(stderr, "Failed to roll back page allocation.\n");
+      }
+      pager_release_last_page(pager, new_page_num);
+      return false;
+    }
+
+    void* left_child = get_page(pager, left_child_page_num);
+
+    if (left_child == NULL) {
+      // Roll back the right-page allocation.
+      if (!pager_release_last_page(pager, new_page_num)) {
+        fprintf(stderr, "Failed to roll back page allocation.\n");
+      }
+
+      return false;
+    }
+  }
+
   initialize_leaf_node(new_node);
 
   // Both leaves inherit the same parent.
@@ -349,6 +383,11 @@ bool leaf_node_split_and_insert(Table* table, uint32_t old_page_num,
 
   // Redistribute existing records and insert the new row.
   leaf_node_redistribute(old_node, new_node, cell_num, row);
+
+  // Create an internal root when splittingthe root leaf.
+  if (splitting_root) {
+    return create_new_root(table, left_child_page_num, new_page_num);
+  }
 
   return true;
 }
@@ -440,11 +479,77 @@ void set_internal_node_child(void* node, uint32_t child_num,
   }
 }
 void initialize_internal_node(void* node) {
-  set_node_type(node, NODE_LEAF);
+  set_node_type(node, NODE_INTERNAL);
   set_node_root(node, false);
   set_node_parent(node, INVALID_PAGE_NUM);
-  set_leaf_node_num_cells(node, 0);
-  set_leaf_node_next_leaf(node, INVALID_PAGE_NUM);
+  set_internal_node_num_keys(node, 0);
+  set_internal_node_right_child(node, INVALID_PAGE_NUM);
+}
+
+uint32_t leaf_node_max_key(const void* node) {
+  uint32_t num_cells = leaf_node_num_cells(node);
+
+  uint32_t last_cell_num = num_cells - 1;
+
+  return leaf_node_key(node, last_cell_num);
+}
+
+bool create_new_root(Table* table, uint32_t left_child_page_num,
+                     uint32_t right_child_page_num) {
+  if (!is_valid_table(table) ||
+      right_child_page_num >= table->pager->num_pages ||
+      left_child_page_num >= table->pager->num_pages) {
+    return false;
+  }
+
+  void* root_node = get_valid_root_leaf(table);
+
+  if (root_node == NULL) {
+    return false;
+  }
+
+  void* right_child = get_page(table->pager, right_child_page_num);
+
+  if (right_child == NULL) {
+    return false;
+  }
+
+  void* left_child = get_page(table->pager, left_child_page_num);
+
+  if (left_child == NULL) {
+    return false;
+  }
+
+  // Move the original root's contents into the new left leaf.
+  memcpy(left_child, root_node, PAGE_SIZE);
+
+  // Clear the root flag inherited from the original root.
+  set_node_root(left_child, false);
+
+  // Use the largest key in the left leaf as the separator key.
+  uint32_t left_child_max_key = leaf_node_max_key(left_child);
+
+  // Reuse the original root page as an internal node.
+  initialize_internal_node(root_node);
+
+  set_node_root(root_node, true);
+
+  // Configure the new root with two children and one separator key.
+  // Store the left child and its maximum key in the first cell,
+  // and the right child in the node header to guide future searches.
+  set_internal_node_num_keys(root_node, 1);
+
+  set_internal_node_child(root_node, 0, left_child_page_num);
+
+  set_internal_node_key(root_node, 0, left_child_max_key);
+
+  set_internal_node_right_child(root_node, right_child_page_num);
+
+  // Connect both leaf children back to the root.
+  set_node_parent(left_child, table->root_page_num);
+  set_node_parent(right_child, table->root_page_num);
+
+  return true;
 }
 
 static void leaf_node_shift_right(void* node, uint32_t cell_num) {

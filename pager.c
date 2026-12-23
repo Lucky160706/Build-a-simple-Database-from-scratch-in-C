@@ -233,3 +233,34 @@ bool write_metadata(Pager* pager, uint32_t num_rows) {
 
   return true;
 }
+
+bool pager_release_last_page(Pager* pager, uint32_t page_num) {
+  if (pager == NULL || pager->num_pages == 0) {
+    return false;
+  }
+
+  uint32_t last_page_num = pager->num_pages - 1;
+
+  if (page_num != last_page_num) {
+    return false;
+  }
+
+  uint32_t physical_page_num = page_num + METADATA_PAGE_COUNT;
+
+  uint32_t num_disk_pages = pager->file_length / PAGE_SIZE;
+
+  if (physical_page_num < num_disk_pages) {
+    return false;
+  }
+
+  if (pager->pages[page_num] == NULL) {
+    return false;
+  }
+
+  free(pager->pages[page_num]);
+  pager->pages[page_num] = NULL;
+
+  --pager->num_pages;
+
+  return true;
+}

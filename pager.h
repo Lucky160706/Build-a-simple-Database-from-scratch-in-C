@@ -62,4 +62,9 @@ bool read_metadata(Pager* pager, uint32_t* num_rows);
 // Return True on success, or false on failure.
 bool write_metadata(Pager* pager, uint32_t num_rows);
 
+// Release the most recently allocated page if it has not been
+// persisted to disk or linked into the tree.
+// Return true on success or false if the page cannot be released.
+bool pager_release_last_page(Pager* pager, uint32_t page_num);
+
 #endif  // PAGER_H

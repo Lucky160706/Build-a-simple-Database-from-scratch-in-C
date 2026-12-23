@@ -157,6 +157,10 @@ void set_leaf_node_key(void* node, uint32_t cell_num, uint32_t key);
 // Return a pointer to the serialized row within a leaf cell.
 void* leaf_node_value(void* node, uint32_t cell_num);
 
+// Return the largest key in a non-empty leaf node.
+// Assume node is a valid leaf node with sorted keys.
+uint32_t leaf_node_max_key(const void* node);
+
 // -----------------------------------------------------------------------------
 // Leaf Node Initialization and Validation
 // -----------------------------------------------------------------------------
@@ -264,12 +268,22 @@ void set_internal_node_child(void* node, uint32_t child_num,
                              uint32_t child_page_num);
 
 // -----------------------------------------------------------------------------
-// Internal Node Initialization and Validation
+// Internal Node Initialization
 // -----------------------------------------------------------------------------
 
 // Initialize the given page as an empty, non-root internal node
 // with no parent or rightmost child.
 // The page must already be allocated by the Pager.
 void initialize_internal_node(void* node);
+
+// -----------------------------------------------------------------------------
+// Tree Structural Operations
+// -----------------------------------------------------------------------------
+
+// Convert a split root leaf into an internal root with two leaf children.
+// Preserve the original root page number.
+// Return true on success or false if page allocation fails.
+bool create_new_root(Table* table, uint32_t left_child_page_num,
+                     uint32_t right_child_page_num);
 
 #endif  // BTREE_H
