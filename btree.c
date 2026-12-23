@@ -353,6 +353,100 @@ bool leaf_node_split_and_insert(Table* table, uint32_t old_page_num,
   return true;
 }
 
+uint32_t internal_node_num_keys(const void* node) {
+  uint32_t num_keys;
+  memcpy(&num_keys, (const unsigned char*)node + INTERNAL_NODE_NUM_KEYS_OFFSET,
+         INTERNAL_NODE_NUM_KEYS_SIZE);
+
+  return num_keys;
+}
+
+void set_internal_node_num_keys(void* node, uint32_t num_keys) {
+  memcpy((unsigned char*)node + INTERNAL_NODE_NUM_KEYS_OFFSET, &num_keys,
+         INTERNAL_NODE_NUM_KEYS_SIZE);
+}
+
+uint32_t internal_node_right_child(const void* node) {
+  uint32_t right_child;
+  memcpy(&right_child,
+         (const unsigned char*)node + INTERNAL_NODE_RIGHT_CHILD_OFFSET,
+         INTERNAL_NODE_RIGHT_CHILD_SIZE);
+
+  return right_child;
+}
+
+void set_internal_node_right_child(void* node, uint32_t right_child) {
+  memcpy((unsigned char*)node + INTERNAL_NODE_RIGHT_CHILD_OFFSET, &right_child,
+         INTERNAL_NODE_RIGHT_CHILD_SIZE);
+}
+
+void* internal_node_cell(void* node, uint32_t cell_num) {
+  return (unsigned char*)node + INTERNAL_NODE_HEADER_SIZE +
+         cell_num * INTERNAL_NODE_CELL_SIZE;
+}
+
+const void* internal_node_cell_const(const void* node, uint32_t cell_num) {
+  return (const unsigned char*)node + INTERNAL_NODE_HEADER_SIZE +
+         cell_num * INTERNAL_NODE_CELL_SIZE;
+}
+
+uint32_t internal_node_key(const void* node, uint32_t cell_num) {
+  uint32_t node_key;
+
+  const void* cell = internal_node_cell_const(node, cell_num);
+
+  memcpy(&node_key, (const unsigned char*)cell + INTERNAL_NODE_KEY_OFFSET,
+         INTERNAL_NODE_KEY_SIZE);
+
+  return node_key;
+}
+
+void set_internal_node_key(void* node, uint32_t cell_num, uint32_t node_key) {
+  void* cell = internal_node_cell(node, cell_num);
+
+  memcpy((unsigned char*)cell + INTERNAL_NODE_KEY_OFFSET, &node_key,
+         INTERNAL_NODE_KEY_SIZE);
+}
+
+uint32_t internal_node_child(const void* node, uint32_t child_num) {
+  uint32_t num_keys = internal_node_num_keys(node);
+
+  if (child_num == num_keys) {
+    return internal_node_right_child(node);
+  }
+
+  const void* cell = internal_node_cell_const(node, child_num);
+
+  uint32_t child_page_num;
+
+  memcpy(&child_page_num,
+         (const unsigned char*)cell + INTERNAL_NODE_CHILD_OFFSET,
+         INTERNAL_NODE_CHILD_SIZE);
+
+  return child_page_num;
+}
+
+void set_internal_node_child(void* node, uint32_t child_num,
+                             uint32_t child_page_num) {
+  uint32_t num_keys = internal_node_num_keys(node);
+
+  if (child_num == num_keys) {
+    set_internal_node_right_child(node, child_page_num);
+  } else {
+    void* cell = internal_node_cell(node, child_num);
+
+    memcpy((unsigned char*)cell + INTERNAL_NODE_CHILD_OFFSET, &child_page_num,
+           INTERNAL_NODE_CHILD_SIZE);
+  }
+}
+void initialize_internal_node(void* node) {
+  set_node_type(node, NODE_LEAF);
+  set_node_root(node, false);
+  set_node_parent(node, INVALID_PAGE_NUM);
+  set_leaf_node_num_cells(node, 0);
+  set_leaf_node_next_leaf(node, INVALID_PAGE_NUM);
+}
+
 static void leaf_node_shift_right(void* node, uint32_t cell_num) {
   uint32_t num_cells = leaf_node_num_cells(node);
 
