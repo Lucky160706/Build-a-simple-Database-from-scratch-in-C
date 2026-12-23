@@ -127,4 +127,8 @@ bool leaf_node_delete(void* node, uint32_t key);
 LeafInsertResult leaf_node_insert_at(void* node, uint32_t cell_num,
                                      const Row* row);
 
+// Delete a record at the specified cell position.
+// Return true on success.
+bool leaf_node_delete_at(void* node, uint32_t cell_num);
+
 #endif  // BTREE_H

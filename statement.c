@@ -280,8 +280,6 @@ static PrepareResult prepare_batch_set(InputBuffer* input_buffer,
   return PREPARE_SUCCESS;
 }
 
-// Insert the row into the leaf node in sorted key order.
-// Return an execution error if insertion fails.
 static ExecuteResult execute_insert(const Statement* statement, Table* table) {
   if (statement == NULL) {
     return EXECUTE_STORAGE_ERROR;
@@ -324,7 +322,6 @@ static ExecuteResult execute_insert(const Statement* statement, Table* table) {
   return EXECUTE_STORAGE_ERROR;
 }
 
-// Traverse the B+ tree and print all stored records.
 static ExecuteResult execute_select(Table* table) {
   Row row;
 
@@ -356,34 +353,40 @@ static ExecuteResult execute_select(Table* table) {
   return EXECUTE_SUCCESS;
 }
 
-// Delete an existing record using its primary key.
-// Return EXECUTE_ROW_NOT_FOUND if the key does not exist.
 static ExecuteResult execute_delete(const Statement* statement, Table* table) {
   if (statement == NULL) {
-    return EXECUTE_STORAGE_ERROR;
-  }
-
-  void* node = get_valid_root_leaf(table);
-
-  if (node == NULL) {
     return EXECUTE_STORAGE_ERROR;
   }
 
   // Retrieve the target key.
   uint32_t key = statement->id_to_delete;
 
-  if (!leaf_node_delete(node, key)) {
+  Cursor* cursor = table_find_exact(table, key);
+
+  if (cursor == NULL) {
     return EXECUTE_ROW_NOT_FOUND;
+  }
+
+  void* node = get_page(table->pager, cursor->page_num);
+
+  if (node == NULL) {
+    free_cursor(cursor);
+    return EXECUTE_STORAGE_ERROR;
+  }
+
+  if (!leaf_node_delete_at(node, cursor->cell_num)) {
+    free_cursor(cursor);
+    return EXECUTE_STORAGE_ERROR;
   }
 
   // Decrease the row count after successful deletion.
   --table->num_rows;
 
+  free_cursor(cursor);
+
   return EXECUTE_SUCCESS;
 }
 
-// Update an existing record using tree-level search.
-// Return an execution error if the update fails.
 static ExecuteResult execute_update(const Statement* statement, Table* table) {
   // Obtain the target row ID
 

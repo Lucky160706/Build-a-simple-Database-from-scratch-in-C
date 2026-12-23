@@ -241,6 +241,30 @@ LeafInsertResult leaf_node_insert_at(void* node, uint32_t cell_num,
   return LEAF_INSERT_SUCCESS;
 }
 
+bool leaf_node_delete_at(void* node, uint32_t cell_num) {
+  if (node == NULL) {
+    return false;
+  }
+
+  if (get_node_type(node) != NODE_LEAF) {
+    return false;
+  }
+
+  uint32_t num_cells = leaf_node_num_cells(node);
+
+  // num_cells = LEAF_NODE_MAX_CELLS is accepted because delete is allowed when
+  // table is full.
+  if (num_cells > LEAF_NODE_MAX_CELLS || cell_num >= num_cells) {
+    return false;
+  }
+
+  leaf_node_shift_left(node, cell_num);
+
+  set_leaf_node_num_cells(node, num_cells - 1);
+
+  return true;
+}
+
 static void leaf_node_shift_right(void* node, uint32_t cell_num) {
   uint32_t num_cells = leaf_node_num_cells(node);
 
