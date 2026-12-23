@@ -32,8 +32,12 @@
 
 #define LEAF_NODE_NUM_CELLS_OFFSET COMMON_NODE_HEADER_SIZE
 
-#define LEAF_NODE_HEADER_SIZE \
+#define LEAF_NODE_NEXT_LEAF_SIZE sizeof(uint32_t)
+#define LEAF_NODE_NEXT_LEAF_OFFSET \
   (LEAF_NODE_NUM_CELLS_OFFSET + LEAF_NODE_NUM_CELLS_SIZE)
+
+#define LEAF_NODE_HEADER_SIZE \
+  (LEAF_NODE_NEXT_LEAF_OFFSET + LEAF_NODE_NEXT_LEAF_SIZE)
 
 // Leaf node cell layout.
 #define LEAF_NODE_KEY_SIZE sizeof(uint32_t)
@@ -97,8 +101,8 @@ void set_leaf_node_key(void* node, uint32_t cell_num, uint32_t key);
 // Return a pointer to the serialized row within a leaf cell.
 void* leaf_node_value(void* node, uint32_t cell_num);
 
-// Initialize the given page as an empty leaf node.
-// Set the node type, root flag, parent page number, and cell count.
+// Initialize the given page as an empty, non-root leaf node
+// with no parent or next sibling.
 // The page must already be allocated by the Pager.
 void initialize_leaf_node(void* node);
 
@@ -130,5 +134,12 @@ LeafInsertResult leaf_node_insert_at(void* node, uint32_t cell_num,
 // Delete a record at the specified cell position.
 // Return true on success.
 bool leaf_node_delete_at(void* node, uint32_t cell_num);
+
+// Return the logical page number of the next leaf node,
+// or INVALID_PAGE_NUM if no next leaf exists.
+uint32_t leaf_node_next_leaf(const void* node);
+
+// Set the logical page number of the next leaf node.
+void set_leaf_node_next_leaf(void* node, uint32_t next_leaf);
 
 #endif  // BTREE_H

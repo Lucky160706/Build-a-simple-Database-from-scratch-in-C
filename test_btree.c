@@ -558,6 +558,66 @@ static size_t run_tests(const char* group, const TestCase* tests,
   return count;
 }
 
+// -----------------------------------------------------------------------------
+// Next-leaf tests
+// -----------------------------------------------------------------------------
+
+// Verify the default sibling pointer of a newly initialized leaf.
+static void test_leaf_next_leaf_initialization(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+
+  initialize_leaf_node(node);
+
+  assert(leaf_node_next_leaf(node) == INVALID_PAGE_NUM);
+
+  printf("PASS: test_leaf_next_leaf_initialization\n");
+}
+
+// Verify reading, writing, and overwriting the sibling pointer.
+static void test_leaf_next_leaf_accessors(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+
+  initialize_leaf_node(node);
+
+  set_leaf_node_next_leaf(node, 5);
+  assert(leaf_node_next_leaf(node) == 5);
+
+  set_leaf_node_next_leaf(node, 10);
+  assert(leaf_node_next_leaf(node) == 10);
+
+  set_leaf_node_next_leaf(node, 0);
+  assert(leaf_node_next_leaf(node) == 0);
+
+  set_leaf_node_next_leaf(node, INVALID_PAGE_NUM);
+  assert(leaf_node_next_leaf(node) == INVALID_PAGE_NUM);
+
+  printf("PASS: test_leaf_next_leaf_accessors\n");
+}
+
+// Verify that modifying the sibling pointer preserves other header fields.
+static void test_leaf_next_leaf_header_integrity(void) {
+  unsigned char node[PAGE_SIZE] = {0};
+
+  initialize_leaf_node(node);
+
+  set_node_type(node, NODE_LEAF);
+  set_node_root(node, false);
+  set_node_parent(node, 2);
+  set_leaf_node_num_cells(node, 3);
+
+  // Modify the sibling pointer.
+  set_leaf_node_next_leaf(node, 5);
+
+  // Verify that all header fields remain correct.
+  assert(get_node_type(node) == NODE_LEAF);
+  assert(is_node_root(node) == false);
+  assert(get_node_parent(node) == 2);
+  assert(leaf_node_num_cells(node) == 3);
+  assert(leaf_node_next_leaf(node) == 5);
+
+  printf("PASS: test_leaf_next_leaf_header_integrity\n");
+}
+
 // Run all leaf tests. Return zero if every assertion succeeds.
 int main(void) {
   size_t passed = 0;
@@ -599,6 +659,14 @@ int main(void) {
   };
   passed += run_tests("Deletion", deletion_tests,
                       sizeof(deletion_tests) / sizeof(deletion_tests[0]));
+
+  const TestCase sibling_tests[] = {
+      {"leaf_next_leaf_initialization", test_leaf_next_leaf_initialization},
+      {"leaf_next_leaf_accessors", test_leaf_next_leaf_accessors},
+      {"leaf_next_leaf_header_integrity", test_leaf_next_leaf_header_integrity},
+  };
+  passed += run_tests("Leaf Sibling", sibling_tests,
+                      sizeof(sibling_tests) / sizeof(sibling_tests[0]));
 
   printf("\nAll %zu tests passed.\n", passed);
   return 0;

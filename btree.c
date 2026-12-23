@@ -111,6 +111,7 @@ void initialize_leaf_node(void* node) {
   set_node_root(node, false);
   set_node_parent(node, INVALID_PAGE_NUM);
   set_leaf_node_num_cells(node, 0);
+  set_leaf_node_next_leaf(node, INVALID_PAGE_NUM);
 }
 
 bool validate_root_leaf(const void* node) {
@@ -263,6 +264,18 @@ bool leaf_node_delete_at(void* node, uint32_t cell_num) {
   set_leaf_node_num_cells(node, num_cells - 1);
 
   return true;
+}
+
+uint32_t leaf_node_next_leaf(const void* node) {
+  uint32_t next_leaf;
+  memcpy(&next_leaf, (const unsigned char*)node + LEAF_NODE_NEXT_LEAF_OFFSET,
+         LEAF_NODE_NEXT_LEAF_SIZE);
+  return next_leaf;
+}
+
+void set_leaf_node_next_leaf(void* node, uint32_t next_leaf) {
+  memcpy((unsigned char*)node + LEAF_NODE_NEXT_LEAF_OFFSET, &next_leaf,
+         LEAF_NODE_NEXT_LEAF_SIZE);
 }
 
 static void leaf_node_shift_right(void* node, uint32_t cell_num) {
