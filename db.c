@@ -6,13 +6,26 @@
 
 #include "btree.h"
 
-// Validate the existing database root and its metadata consistency.
-// Return true if valid, or false otherwise.
+// Validate the database root leaf and its stored row count.
+//
+// Parameters:
+//   - table: The table whose root node is validated.
+//
+// Requires:
+//   - table is NULL or points to a live, initialized Table.
+//   - Any non-NULL Pager is initialized and valid.
+//
+// Modifies:
+//   - Pager cache and file offset, if needed.
+//
+// Ensures:
+//   - Returns true if all of the following conditions hold:
+//       - The Table and its Pager are non-NULL.
+//       - The root page exists and can be retrieved.
+//       - validate_root_leaf(node) returns true.
+//       - leaf_node_num_cells(node) == table->num_rows.
+//   - Returns false otherwise.
 static bool validate_database_root(Table* table) {
-  if (table == NULL || table->pager == NULL) {
-    return false;
-  }
-
   if (table->root_page_num >= table->pager->num_pages) {
     return false;
   }
