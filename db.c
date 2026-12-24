@@ -8,7 +8,7 @@
 
 // Validate the existing database root and its metadata consistency.
 // Return true if valid, or false otherwise.
-static bool validate_root_node(Table* table) {
+static bool validate_database_root(Table* table) {
   if (table == NULL || table->pager == NULL) {
     return false;
   }
