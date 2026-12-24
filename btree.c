@@ -486,12 +486,62 @@ void initialize_internal_node(void* node) {
   set_internal_node_right_child(node, INVALID_PAGE_NUM);
 }
 
+bool validate_root_internal(const void* node) {
+  if (node == NULL) {
+    return false;
+  }
+
+  if (get_node_type(node) != NODE_INTERNAL) {
+    return false;
+  }
+
+  if (!is_node_root(node) || get_node_parent(node) != INVALID_PAGE_NUM) {
+    return false;
+  }
+
+  uint32_t num_keys = internal_node_num_keys(node);
+
+  if (num_keys < 1 || num_keys > INTERNAL_NODE_MAX_CELLS ||
+      internal_node_right_child(node) == INVALID_PAGE_NUM) {
+    return false;
+  }
+
+  return true;
+}
+
 uint32_t leaf_node_max_key(const void* node) {
   uint32_t num_cells = leaf_node_num_cells(node);
 
   uint32_t last_cell_num = num_cells - 1;
 
   return leaf_node_key(node, last_cell_num);
+}
+
+bool validate_root_node(const void* node) {}
+
+uint32_t internal_node_find_child(const void* node, uint32_t key) {
+  uint32_t num_keys = internal_node_num_keys(node);
+
+  int32_t left = 0;
+
+  int32_t right = (int32_t)num_keys - 1;
+
+  uint32_t ans = num_keys;
+
+  while (left <= right) {
+    int32_t mid = left + (right - left) / 2;
+
+    uint32_t mid_key = internal_node_key(node, (uint32_t)mid);
+
+    if (mid_key >= key) {
+      ans = (uint32_t)mid;
+      right = mid - 1;
+    } else {
+      left = mid + 1;
+    }
+  }
+
+  return ans;
 }
 
 bool create_new_root(Table* table, uint32_t left_child_page_num,

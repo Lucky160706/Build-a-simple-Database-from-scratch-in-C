@@ -861,6 +861,26 @@ void initialize_internal_node(void* node);
 bool validate_root_internal(const void* node);
 
 // -----------------------------------------------------------------------------
+// Root Node Validation
+// -----------------------------------------------------------------------------
+
+// Validate the local structure of a root node.
+//
+// Parameters:
+//   - node: The root node to validate.
+//
+// Requires:
+//   - node is NULL or points to a readable node header.
+//
+// Modifies:
+//   - Nothing.
+//
+// Returns:
+//   - true if the node satisfies the required root invariants;
+//     false otherwise.
+bool validate_root_node(const void* node);
+
+// -----------------------------------------------------------------------------
 // Internal Node Search
 // -----------------------------------------------------------------------------
 
