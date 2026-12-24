@@ -58,7 +58,7 @@ void* row_slot(Table* table, uint32_t row_num) {
   return (unsigned char*)page + byte_offset;
 }
 
-void* get_valid_root_leaf(Table* table) {
+void* get_valid_root_node(Table* table) {
   if (!is_valid_table(table)) {
     return NULL;
   }
@@ -69,6 +69,16 @@ void* get_valid_root_leaf(Table* table) {
   }
 
   void* root_node = get_page(table->pager, table->root_page_num);
+
+  if (!validate_root_node(root_node)) {
+    return NULL;
+  }
+
+  return root_node;
+}
+
+void* get_valid_root_leaf(Table* table) {
+  void* root_node = get_valid_root_node(table);
 
   if (!validate_root_leaf(root_node)) {
     return NULL;

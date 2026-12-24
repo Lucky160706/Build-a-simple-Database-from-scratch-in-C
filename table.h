@@ -6,9 +6,17 @@
 #include "pager.h"
 #include "row.h"
 
+// -----------------------------------------------------------------------------
+// Table Capacity
+// -----------------------------------------------------------------------------
+
 #define ROWS_PER_PAGE (PAGE_SIZE / ROW_SIZE)
 
 #define TABLE_MAX_ROWS (ROWS_PER_PAGE * TABLE_MAX_PAGES)
+
+// -----------------------------------------------------------------------------
+// Table Representation
+// -----------------------------------------------------------------------------
 
 // Represents a database table organized as a B+ tree.
 typedef struct {
@@ -16,6 +24,10 @@ typedef struct {
   Pager* pager;            // Manages page allocation, caching, and disk I/O.
   uint32_t root_page_num;  // Zero-based logical page number of the root node.
 } Table;
+
+// -----------------------------------------------------------------------------
+// Table Lifecycle
+// -----------------------------------------------------------------------------
 
 // Create a new Table using the given Pager.
 //
@@ -53,27 +65,28 @@ Table* new_table(Pager* pager);
 //   - Does nothing if table is NULL.
 void free_table(Table* table);
 
-// Return a pointer to a row slot in the flat page layout.
-//
-// Parameters:
-//   - table: The table containing the row slot.
-//   - row_num: Zero-based row slot index.
-//
-// Requires:
-//   - table is NULL or points to a live Table with a valid Pager.
-//
-// Modifies:
-//   - Pager state if a page is loaded or allocated.
-//
-// Ensures:
-//   - Returns a writable borrowed pointer to the specified row slot.
-//   - Returns NULL if table is NULL, row_num is out of range,
-//     or page retrieval fails.
-void* row_slot(Table* table, uint32_t row_num);
-
 // -----------------------------------------------------------------------------
 // Root Node Retrieval
 // -----------------------------------------------------------------------------
+
+// Retrieve and validate the table's root node.
+//
+// Parameters:
+//   - table: The table whose root node is retrieved.
+//
+// Requires:
+//   - table is NULL or points to a live Table.
+//   - Any non-NULL pager points to a valid Pager.
+//
+// Modifies:
+//   - Pager cache, if needed.
+//
+// Ensures:
+//   - Returns a borrowed pointer to a locally valid root node,
+//     either a leaf node or an internal node.
+//   - Returns NULL if the table, root page number, or root node
+//     is invalid, or if page retrieval fails.
+void* get_valid_root_node(Table* table);
 
 // Retrieve and validate the table's root leaf node.
 //
@@ -95,26 +108,33 @@ void* row_slot(Table* table, uint32_t row_num);
 //       - The root page number is out of range.
 //       - Page retrieval fails.
 //       - Root leaf validation fails.
-void* get_valid_root_node(Table* table);
+void* get_valid_root_leaf(Table* table);
 
-// Retrieve and validate the table's root node.
+// -----------------------------------------------------------------------------
+// Flat Row Access
+// -----------------------------------------------------------------------------
+
+// Return a pointer to a row slot in the flat page layout.
 //
 // Parameters:
-//   - table: The table whose root node is retrieved.
+//   - table: The table containing the row slot.
+//   - row_num: Zero-based row slot index.
 //
 // Requires:
-//   - table is NULL or points to a live Table.
-//   - Any non-NULL pager points to a valid Pager.
+//   - table is NULL or points to a live Table with a valid Pager.
 //
 // Modifies:
-//   - Pager cache, if needed.
+//   - Pager state if a page is loaded or allocated.
 //
 // Ensures:
-//   - Returns a borrowed pointer to a locally valid root node,
-//     either a leaf node or an internal node.
-//   - Returns NULL if the table, root page number, or root node
-//     is invalid, or if page retrieval fails.
-void* get_valid_root_leaf(Table* table);
+//   - Returns a writable borrowed pointer to the specified row slot.
+//   - Returns NULL if table is NULL, row_num is out of range,
+//     or page retrieval fails.
+void* row_slot(Table* table, uint32_t row_num);
+
+// -----------------------------------------------------------------------------
+// Table Validation
+// -----------------------------------------------------------------------------
 
 // Validate the basic structure of the given Table.
 //
