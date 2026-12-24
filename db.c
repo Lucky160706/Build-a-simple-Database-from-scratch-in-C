@@ -8,7 +8,6 @@
 
 // Validate the existing database root and its metadata consistency.
 // Return true if valid, or false otherwise.
-
 static bool validate_root_node(Table* table) {
   if (table == NULL || table->pager == NULL) {
     return false;
@@ -23,14 +22,6 @@ static bool validate_root_node(Table* table) {
   return validate_root_leaf(node) &&
          leaf_node_num_cells(node) == table->num_rows;
 }
-
-/*
-  typedef struct {
-  uint32_t num_rows;       // Total valid records
-  Pager* pager;            // Manage database pages
-  uint32_t root_page_num;  // Logical page number of the root node
-} Table;
-*/
 
 Table* db_open(const char* filename) {
   Pager* pager = pager_open(filename);
@@ -86,7 +77,7 @@ Table* db_open(const char* filename) {
     }
   }
 
-    return table;
+  return table;
 }
 
 bool db_close(Table* table) {
